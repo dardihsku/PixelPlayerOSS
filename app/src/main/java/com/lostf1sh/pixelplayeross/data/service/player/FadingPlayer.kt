@@ -121,6 +121,13 @@ class FadingPlayer(
         }
 
         setFadingToPause(false)
+        if (innerPlayer.currentPosition < TRACK_START_NO_FADE_MS) {
+            // A track starting from its beginning has nothing to click against, so it plays at
+            // full volume right away. Fading it in made songs start quietly for about half a second.
+            super.setVolume(targetVolume)
+            super.play()
+            return
+        }
         super.setVolume(0f)
         super.play()
 
@@ -172,5 +179,7 @@ class FadingPlayer(
     private companion object {
         const val FADE_DURATION_MS = 500L
         const val FADE_STEPS = 25
+        // Below this position a play() call is treated as a track start, not a resume.
+        const val TRACK_START_NO_FADE_MS = 1_000L
     }
 }
