@@ -229,13 +229,15 @@ class PlaybackStatsRepository @Inject constructor(
         nowMillis: Long,
         allEvents: List<PlaybackEvent>,
         zoneId: ZoneId = ZoneId.systemDefault(),
-        rankingLimit: Int = TOP_RANKING_LIMIT
+        rankingLimit: Int = STATS_RANKING_LIMIT
     ): PlaybackStatsSummary {
         val (startBound, endBound) = range.resolveBounds(allEvents, nowMillis, zoneId)
         val filteredEvents = clipEvents(allEvents, lowerBound = startBound, upperBound = endBound)
 
         val songMap = songs.associateBy { it.id }
-        val normalizedEvents = filteredEvents
+        // Plays of songs that are no longer in the library are dropped, so deleted songs do not
+        // linger in the top lists as "Unknown Artist" / "Unknown Album".
+        val normalizedEvents = filteredEvents.filter { songMap.containsKey(it.songId) }
 
         val segmentsBySong = normalizedEvents
             .groupBy { it.songId }
@@ -1290,6 +1292,9 @@ class PlaybackStatsRepository @Inject constructor(
 
         /** Entries in each top list of a summary. */
         private const val TOP_RANKING_LIMIT = 5
+
+        /** Entries in each top list shown on the stats screen. */
+        private const val STATS_RANKING_LIMIT = 100
 
         /**
          * Entries in each top list of a recap: enough that its top five stay full once the
