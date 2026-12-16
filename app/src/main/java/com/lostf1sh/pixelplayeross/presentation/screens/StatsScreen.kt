@@ -86,6 +86,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -176,7 +177,9 @@ import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 private const val PULL_TO_REFRESH_MIN_DURATION_MS = 3500L
-private const val HEAVY_ROTATION_LIMIT = 5
+private const val HEAVY_ROTATION_TRACK_LIMIT = 100
+private const val HEAVY_ROTATION_GROUP_LIMIT = 50
+private const val HEAVY_ROTATION_COLLAPSED_COUNT = 5
 
 private val SectionSpacing = 20.dp
 private val ScreenGutter = 20.dp
@@ -1870,7 +1873,8 @@ private fun buildRotationEntries(
             )
         }
     }
-    return entries.filter { it.durationMs > 0L }.take(HEAVY_ROTATION_LIMIT)
+    val limit = if (dimension == RotationDimension.Tracks) HEAVY_ROTATION_TRACK_LIMIT else HEAVY_ROTATION_GROUP_LIMIT
+    return entries.filter { it.durationMs > 0L }.take(limit)
 }
 
 @Composable
@@ -1925,6 +1929,7 @@ private fun HeavyRotationSection(
             val entries = remember(summary, dimension, artistImages) {
                 buildRotationEntries(summary, dimension, artistImages)
             }
+            var expanded by rememberSaveable(dimension) { mutableStateOf(false) }
             if (entries.isEmpty()) {
                 StatsEmptyState(
                     icon = dimension.emptyIcon,
@@ -1933,7 +1938,8 @@ private fun HeavyRotationSection(
                 )
             } else {
                 val leader = entries.first()
-                val chasers = entries.drop(1)
+                val allChasers = entries.drop(1)
+                val chasers = if (expanded) allChasers else allChasers.take(HEAVY_ROTATION_COLLAPSED_COUNT - 1)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RotationSpotlightCard(entry = leader, onClick = onEntryClick)
                     if (chasers.isNotEmpty()) {
@@ -1948,6 +1954,17 @@ private fun HeavyRotationSection(
                                     onClick = onEntryClick
                                 )
                             }
+                        }
+                    }
+                    if (entries.size > HEAVY_ROTATION_COLLAPSED_COUNT) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (expanded) "Show less" else "Show all ${entries.size}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
                     }
                 }
