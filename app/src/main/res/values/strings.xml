@@ -35,6 +35,7 @@
     <string name="accounts_available_services">Available services</string>
     <string name="import_file">Import</string>
     <string name="search">Search</string>
+    <string name="tab_add">Add</string>
 
     <string name="lyrics">Lyrics</string>
     <string name="loading_lyrics">Loading lyrics…</string>
