@@ -180,6 +180,11 @@ fun AppNavigation(
                     )
                 }
             }
+                        composable(Screen.Add.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    Text("Add")
+                }
+                        }
             composable(
                 Screen.Library.route,
                 enterTransition = {
