@@ -183,7 +183,7 @@ fun TelegramScreen() {
                         }
                     }
                 }
-            }
+            } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Messages", "Media", "Links").forEach { filter ->
                         if (messageFilter == filter) Button(onClick = { messageFilter = filter }) { Text(filter) }
