@@ -25,54 +25,26 @@ import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
 @Composable
 fun AddScreen() {
-    var showTelegram by rememberSaveable { mutableStateOf(false) }
+    var showTelegram by rememberSaveable { mutableStateOf(true) }
     val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.background(headerContainerColor)) {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "Add Music",
-                        modifier = Modifier.padding(start = 8.dp),
-                        fontFamily = RoundedSans,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 40.sp,
-                        letterSpacing = 1.sp
-                    )
+                    Text("Add Music", modifier = Modifier.padding(start = 8.dp), fontFamily = RoundedSans,
+                        fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary,
+                        fontSize = 40.sp, letterSpacing = 1.sp)
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
             )
-
-            PrimaryScrollableTabRow(
-                selectedTabIndex = 0,
-                containerColor = Color.Transparent,
-                edgePadding = 12.dp,
-                indicator = {},
-                divider = {}
-            ) {
-                Tab(
-                    selected = showTelegram,
-                    onClick = { showTelegram = true },
-                    text = {
-                        Text(
-                            text = "TELEGRAM",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (showTelegram) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                )
+            PrimaryScrollableTabRow(selectedTabIndex = if (showTelegram) 0 else 0, containerColor = Color.Transparent,
+                edgePadding = 12.dp, indicator = {}, divider = {}) {
+                Tab(selected = showTelegram, onClick = { showTelegram = true }, text = {
+                    Text("TELEGRAM", style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (showTelegram) FontWeight.Bold else FontWeight.Medium)
+                })
             }
         }
-
-        if (showTelegram) {
-            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                TelegramScreen()
-            }
-        }
+        if (showTelegram) Box(modifier = Modifier.weight(1f).fillMaxSize()) { TelegramScreen() }
     }
 }
