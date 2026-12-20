@@ -76,7 +76,6 @@ import com.lostf1sh.pixelplayeross.presentation.screens.ExcludedDirectoriesScree
 import com.lostf1sh.pixelplayeross.presentation.components.ScreenWrapper
 import com.lostf1sh.pixelplayeross.presentation.settings.search.ProvideSettingsHighlight
 import com.lostf1sh.pixelplayeross.presentation.screens.AddScreen
-import com.lostf1sh.pixelplayeross.presentation.screens.TelegramScreen
 
 @OptIn(UnstableApi::class)
 @SuppressLint("UnrememberedGetBackStackEntry")
@@ -184,16 +183,7 @@ fun AppNavigation(
             }
             composable(Screen.Add.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    AddScreen(
-                        onTelegramClick = {
-                            navController.navigate(Screen.Telegram.route)
-                        }
-                    )
-                }
-            }
-            composable(Screen.Telegram.route) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    TelegramScreen()
+                    AddScreen()
                 }
             }
             composable(
