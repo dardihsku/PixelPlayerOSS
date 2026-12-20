@@ -462,11 +462,17 @@ object TelegramClientManager {
         completed
     }
 
-    fun exportDownloadedAudiosToPhone(context: Context, fileIds: List<Int>) {
-        val completed = fileIds.distinct().filter { id -> mutableDownloads.value[id]?.isComplete == true || filesById[id]?.local?.isDownloadingCompleted == true }
-        if (completed.isEmpty()) { mutableMessagesError.value = "None of the selected songs have finished downloading yet."; return }
+    fun exportDownloadedAudiosToPhone(context: Context, fileIds: List<Int>): Int {
+        val completed = fileIds.distinct().filter { id ->
+            mutableDownloads.value[id]?.isComplete == true || filesById[id]?.local?.isDownloadingCompleted == true
+        }
+        if (completed.isEmpty()) {
+            mutableMessagesError.value = "None of the selected songs have finished downloading yet."
+            return 0
+        }
         completed.forEach { saveDownloadedAudioToLibrary(context, it) }
-        mutableMessagesError.value = "Exported ${completed.size} song(s) to Music/PixelPlayer/Telegram."
+        mutableMessagesError.value = "Added ${completed.size} song(s) to Music/PixelPlayer/Telegram."
+        return completed.size
     }
 
     fun pauseDownload(fileId: Int) {

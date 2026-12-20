@@ -167,23 +167,24 @@ fun TelegramScreen() {
                         OutlinedButton(onClick = { selectedMessageIds = emptySet() }) { Text("Cancel") }
                     }
                     val selectedMessages = messages.filter { it.id in selectedMessageIds }
-                    val selectedAudioIds = selectedMessages.filter { it.mimeType?.startsWith("audio/") == true }.mapNotNull { it.fileId }
-                    val downloadedAudioIds = selectedMessages.filter { it.mimeType?.startsWith("audio/") == true && it.fileId?.let { id -> downloads[id]?.isComplete == true } == true }.mapNotNull { it.fileId }
-                    if (selectedAudioIds.isNotEmpty() || downloadedAudioIds.isNotEmpty()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (selectedAudioIds.isNotEmpty()) {
-                                Button(onClick = {
-                                    TelegramAudioDownloadWorker.enqueue(context, selectedAudioIds)
-                                    selectedMessageIds = emptySet()
-                                    Toast.makeText(context, "Queued ${selectedAudioIds.size} song(s). Downloads continue in the background.", Toast.LENGTH_LONG).show()
-                                }) { Text("Download selected") }
-                            }
-                            if (downloadedAudioIds.isNotEmpty()) {
-                                OutlinedButton(onClick = {
-                                    TelegramClientManager.exportDownloadedAudiosToPhone(context, downloadedAudioIds)
-                                    selectedMessageIds = emptySet()
-                                }) { Text("Export selected") }
-                            }
+                    val selectedAudioIds = selectedMessages
+                        .filter { it.mimeType?.startsWith("audio/") == true }
+                        .mapNotNull { it.fileId }
+                        .distinct()
+                    if (selectedAudioIds.isNotEmpty()) {
+                        Button(
+                            onClick = {
+                                TelegramAudioDownloadWorker.enqueue(context, selectedAudioIds)
+                                selectedMessageIds = emptySet()
+                                Toast.makeText(
+                                    context,
+                                    "Queued ${selectedAudioIds.size} song(s). They'll be downloaded and added to your music library in the background.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Download & add to library")
                         }
                     }
                 }

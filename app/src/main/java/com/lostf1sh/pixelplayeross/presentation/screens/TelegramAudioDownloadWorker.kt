@@ -64,7 +64,16 @@ class TelegramAudioDownloadWorker(
             setProgress(Data.Builder().putInt(KEY_DONE, index + 1).putInt(KEY_TOTAL, fileIds.size).build())
         }
 
-        setForeground(foregroundInfo("All selected songs downloaded", fileIds.size, fileIds.size))
+        val exportedCount = TelegramClientManager.exportDownloadedAudiosToPhone(
+            applicationContext,
+            fileIds.toList()
+        )
+        val completionMessage = if (exportedCount == fileIds.size) {
+            "Downloaded and added to your music library"
+        } else {
+            "Downloaded songs; some couldn't be added to the music library"
+        }
+        setForeground(foregroundInfo(completionMessage, fileIds.size, fileIds.size))
         return Result.success()
     }
 
