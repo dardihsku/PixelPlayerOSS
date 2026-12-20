@@ -3,7 +3,9 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun AddScreen() {
+fun AddScreen(onTelegramClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -28,13 +30,15 @@ fun AddScreen() {
             style = MaterialTheme.typography.bodyMedium
         )
 
-        Text(
-            text = "Telegram",
-            style = MaterialTheme.typography.titleLarge
-        )
+        Button(
+            onClick = onTelegramClick,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Telegram")
+        }
 
         Text(
-            text = "Connect your Telegram account to get started.",
+            text = "Connect your Telegram account to access your chats.",
             style = MaterialTheme.typography.bodyMedium
         )
     }
