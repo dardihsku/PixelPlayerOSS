@@ -63,6 +63,7 @@ fun TelegramScreen() {
     val downloads by TelegramClientManager.downloads.collectAsState()
     val messagesLoading by TelegramClientManager.messagesLoading.collectAsState()
     val messagesError by TelegramClientManager.messagesError.collectAsState()
+    val canLoadMoreMessages by TelegramClientManager.canLoadMoreMessages.collectAsState()
     var input by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
     var selectionConfirmed by rememberSaveable { mutableStateOf(false) }
@@ -275,6 +276,13 @@ fun TelegramScreen() {
                 }
                 if (messagesLoading && visibleMessages.isNotEmpty()) {
                     item { Text("Loading older messages…", style = MaterialTheme.typography.labelSmall) }
+                }
+                if (canLoadMoreMessages && !messagesLoading) {
+                    item {
+                        OutlinedButton(onClick = { TelegramClientManager.loadMoreMessages() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (messageFilter == "Media") "Load more shared media" else if (messageFilter == "Links") "Load more links" else "Load older messages")
+                        }
+                    }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

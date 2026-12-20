@@ -58,6 +58,8 @@ object TelegramClientManager {
     val messagesLoading: StateFlow<Boolean> = mutableMessagesLoading.asStateFlow()
     private val mutableMessagesError = MutableStateFlow<String?>(null)
     val messagesError: StateFlow<String?> = mutableMessagesError.asStateFlow()
+    private val mutableCanLoadMoreMessages = MutableStateFlow(false)
+    val canLoadMoreMessages: StateFlow<Boolean> = mutableCanLoadMoreMessages.asStateFlow()
 
     private val chatsById = LinkedHashMap<Long, TelegramChat>()
     private val filesById = java.util.concurrent.ConcurrentHashMap<Int, TdApi.File>()
@@ -190,6 +192,7 @@ object TelegramClientManager {
         oldestMessageId = 0L
         nextSharedFromMessageId = 0L
         canLoadMore = false
+        mutableCanLoadMoreMessages.value = false
         loadingMore = false
         mutableMessages.value = emptyList()
         mutableMessagesError.value = null
@@ -201,6 +204,7 @@ object TelegramClientManager {
                 mutableMessages.value = converted
                 oldestMessageId = converted.firstOrNull()?.id ?: 0L
                 canLoadMore = result.messages.size >= 100
+                mutableCanLoadMoreMessages.value = canLoadMore
             } else if (result is TdApi.Error) {
                 mutableMessagesError.value = result.message
             }
@@ -212,6 +216,7 @@ object TelegramClientManager {
         currentHistoryFilter = filter
         nextSharedFromMessageId = 0L
         canLoadMore = true
+        mutableCanLoadMoreMessages.value = true
         loadingMore = false
         mutableMessages.value = emptyList()
         mutableMessagesError.value = null
@@ -234,6 +239,7 @@ object TelegramClientManager {
                 mutableMessages.value = if (filter == "Media") combined.filter { it.fileId != null } else combined
                 nextSharedFromMessageId = result.nextFromMessageId
                 canLoadMore = result.nextFromMessageId != 0L
+                mutableCanLoadMoreMessages.value = canLoadMore
             } else if (result is TdApi.Error) {
                 mutableMessagesError.value = result.message
             }
@@ -260,6 +266,7 @@ object TelegramClientManager {
                     mutableMessages.value = (converted + mutableMessages.value).distinctBy { it.id }.sortedBy { it.id }
                     oldestMessageId = mutableMessages.value.firstOrNull()?.id ?: oldestMessageId
                     canLoadMore = result.messages.size >= 50 && converted.isNotEmpty()
+                    mutableCanLoadMoreMessages.value = canLoadMore
                 } else if (result is TdApi.Error) mutableMessagesError.value = result.message
             }
         } else {
@@ -268,6 +275,7 @@ object TelegramClientManager {
                 loadingMore = false
                 mutableMessagesLoading.value = false
                 canLoadMore = false
+                mutableCanLoadMoreMessages.value = false
                 return
             }
             requestSharedMessages(chatId, currentHistoryFilter, fromId, false)
