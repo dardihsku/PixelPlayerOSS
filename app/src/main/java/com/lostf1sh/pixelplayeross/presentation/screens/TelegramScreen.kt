@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -37,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +53,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import coil.compose.AsyncImage
 import java.io.File
 
@@ -105,18 +108,32 @@ fun TelegramScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (state.step != TelegramLoginStep.CONNECTED) {
-            Text("Telegram", style = MaterialTheme.typography.headlineMedium)
-            Text(state.message, style = MaterialTheme.typography.bodyMedium)
+            Text("Connect your Telegram account", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                state.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (state.step == TelegramLoginStep.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (state.step == TelegramLoginStep.INITIALIZING) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
             if (fieldLabel.isNotEmpty()) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(fieldLabel) },
+                    placeholder = { Text(when (state.step) {
+                        TelegramLoginStep.PHONE -> "+country code and phone number"
+                        TelegramLoginStep.CODE -> "Enter the code from Telegram"
+                        TelegramLoginStep.EMAIL -> "name@example.com"
+                        TelegramLoginStep.EMAIL_CODE -> "Enter the email code"
+                        else -> "Enter your Telegram password"
+                    }) },
                     singleLine = true,
                     visualTransformation = if (state.step == TelegramLoginStep.PASSWORD) PasswordVisualTransformation() else VisualTransformation.None
                 )
@@ -383,28 +400,80 @@ fun TelegramScreen() {
                 enabled = selectedChatIds.isNotEmpty()
             ) { Text("Proceed") }
         } else {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Chats", style = MaterialTheme.typography.headlineSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Chats", style = MaterialTheme.typography.headlineSmall)
+                    Text("Your Telegram conversations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 OutlinedButton(onClick = {
                     selectionConfirmed = false
                     TelegramClientManager.setChatSelectionConfirmed(false)
-                }) { Text("Change chats") }
+                }) { Text("Edit") }
             }
             val visibleChats = chats.filter { it.id in selectedChatIds }
             if (visibleChats.isEmpty()) Text("No chats selected. Choose chats to display.")
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(visibleChats, key = { it.id }) { chat ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
-                            activeChatId = chat.id
-                            messageFilter = "Messages"
-                            selectedMessageIds = emptySet()
-                            TelegramClientManager.openChat(chat.id)
-                        },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                activeChatId = chat.id
+                                messageFilter = "Messages"
+                                selectedMessageIds = emptySet()
+                                TelegramClientManager.openChat(chat.id)
+                            }
+                            .padding(horizontal = 2.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(chat.title, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            modifier = Modifier.size(52.dp),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    chat.title.trim().take(1).uppercase(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(chat.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                if (chat.lastMessageDate > 0) {
+                                    Text(
+                                        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(chat.lastMessageDate * 1000L)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                chat.lastMessage.ifBlank { "Open conversation" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        if (chat.unreadCount > 0) {
+                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
+                                Text(
+                                    chat.unreadCount.toString(),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 }
             }
         }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -38,12 +37,25 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
             )
-            PrimaryScrollableTabRow(selectedTabIndex = if (showTelegram) 0 else 0, containerColor = Color.Transparent,
-                edgePadding = 12.dp, indicator = {}, divider = {}) {
-                Tab(selected = showTelegram, onClick = { showTelegram = true }, text = {
-                    Text("TELEGRAM", style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (showTelegram) FontWeight.Bold else FontWeight.Medium)
-                })
+            PrimaryScrollableTabRow(
+                selectedTabIndex = 0,
+                containerColor = Color.Transparent,
+                edgePadding = 12.dp,
+                indicator = {},
+                divider = {}
+            ) {
+                TabAnimation(
+                    index = 0,
+                    title = "telegram",
+                    selectedIndex = 0,
+                    onClick = { showTelegram = true }
+                ) {
+                    Text(
+                        "TELEGRAM",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
         if (showTelegram) Box(modifier = Modifier.weight(1f).fillMaxSize()) { TelegramScreen() }

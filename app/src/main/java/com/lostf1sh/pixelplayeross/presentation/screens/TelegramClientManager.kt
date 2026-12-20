@@ -32,7 +32,7 @@ data class TelegramLoginState(
     val message: String = "Starting Telegram…"
 )
 
-data class TelegramChat(val id: Long, val title: String)
+data class TelegramChat(val id: Long, val title: String, val lastMessage: String = "", val lastMessageDate: Int = 0, val unreadCount: Int = 0)
 
 data class TelegramButton(val label: String, val url: String? = null, val callbackData: ByteArray? = null, val actionType: String = "text")
 data class TelegramDownloadState(val fileId: Int, val downloadedBytes: Long, val totalBytes: Long, val isDownloading: Boolean, val isComplete: Boolean, val path: String)
@@ -173,7 +173,18 @@ object TelegramClientManager {
     private fun updateChat(chat: TdApi.Chat?) {
         if (chat == null) return
         synchronized(chatsById) {
-            chatsById[chat.id] = TelegramChat(chat.id, chat.title)
+            val last = chat.lastMessage
+            val preview = when (val content = last?.content) {
+                is TdApi.MessageText -> content.text.text
+                is TdApi.MessagePhoto -> "Photo"
+                is TdApi.MessageAudio -> content.audio.title.ifBlank { content.audio.fileName.ifBlank { "Audio" } }
+                is TdApi.MessageVideo -> "Video"
+                is TdApi.MessageDocument -> content.document.fileName.ifBlank { "File" }
+                is TdApi.MessageVoiceNote -> "Voice message"
+                is TdApi.MessageSticker -> "Sticker " + content.sticker.emoji.orEmpty()
+                else -> ""
+            }
+            chatsById[chat.id] = TelegramChat(chat.id, chat.title, preview, last?.date ?: 0, chat.unreadCount)
             mutableChats.value = chatsById.values.toList()
         }
     }
