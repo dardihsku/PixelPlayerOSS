@@ -58,6 +58,7 @@ object TelegramClientManager {
             { error -> error.printStackTrace() },
             { error -> error.printStackTrace() }
         )
+        client?.send(TdApi.GetAuthorizationState(), null)
     }
 
     private fun handleAuthorizationState(
