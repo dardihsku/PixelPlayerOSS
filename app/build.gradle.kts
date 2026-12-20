@@ -29,6 +29,11 @@ val hasReleaseSigningConfig = !disableReleaseSigning &&
     keystoreProperties.getProperty("keyAlias") != null &&
     keystoreProperties.getProperty("keyPassword") != null
 
+val telegramApiId = providers.environmentVariable("TELEGRAM_API_ID")
+    .getOrElse("0")
+
+val telegramApiHash = providers.environmentVariable("TELEGRAM_API_HASH")
+    .getOrElse("")
 val enableAbiSplits = providers.gradleProperty("pixelplayer.enableAbiSplits")
     .getOrElse("true")
     .toBoolean()
@@ -88,6 +93,8 @@ android {
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "TELEGRAM_API_ID", "\"$telegramApiId\"")
+        buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
     }
 
     signingConfigs {
