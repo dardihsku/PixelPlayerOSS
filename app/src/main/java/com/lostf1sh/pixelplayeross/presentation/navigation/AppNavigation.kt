@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lostf1sh.pixelplayeross.presentation.screens.ExcludedDirectoriesScreen
 import com.lostf1sh.pixelplayeross.presentation.components.ScreenWrapper
 import com.lostf1sh.pixelplayeross.presentation.settings.search.ProvideSettingsHighlight
+import com.lostf1sh.pixelplayeross.presentation.screens.AddScreen
 
 @OptIn(UnstableApi::class)
 @SuppressLint("UnrememberedGetBackStackEntry")
@@ -182,7 +183,7 @@ fun AppNavigation(
             }
                         composable(Screen.Add.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    Text("Add")
+                    AddScreen()
                 }
                         }
             composable(
