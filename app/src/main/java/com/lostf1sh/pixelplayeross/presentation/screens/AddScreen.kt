@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.RoundedCornerShape
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
 @Composable
@@ -35,9 +35,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-            color = headerContainerColor,
-            shadowElevation = 2.dp
+            color = headerContainerColor
         ) {
             Column {
                 TopAppBar(
@@ -82,8 +80,23 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
             }
         }
         if (showTelegram) {
-            Box(modifier = Modifier.weight(1f).fillMaxSize().padding(top = 8.dp)) {
-                TelegramScreen()
+            Surface(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = AbsoluteSmoothCornerShape(
+                    cornerRadiusTL = 34.dp,
+                    smoothnessAsPercentTL = 60,
+                    cornerRadiusTR = 34.dp,
+                    smoothnessAsPercentTR = 60,
+                    cornerRadiusBL = 0.dp,
+                    smoothnessAsPercentBL = 60,
+                    cornerRadiusBR = 0.dp,
+                    smoothnessAsPercentBR = 60
+                )
+            ) {
+                Box(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
+                    TelegramScreen()
+                }
             }
         }
     }
