@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -24,10 +25,10 @@ import androidx.compose.ui.unit.sp
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
 @Composable
-fun AddScreen() {
+fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
     var showTelegram by rememberSaveable { mutableStateOf(true) }
     val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
         Column(modifier = Modifier.background(headerContainerColor)) {
             TopAppBar(
                 title = {

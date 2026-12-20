@@ -183,7 +183,7 @@ fun AppNavigation(
             }
             composable(Screen.Add.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    AddScreen()
+                    AddScreen(paddingValues = paddingValues)
                 }
             }
             composable(
