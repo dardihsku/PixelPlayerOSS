@@ -13,12 +13,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -140,24 +144,46 @@ fun TelegramScreen() {
                 }) { Text("Back") }
             }
             if (selectedMessageIds.isNotEmpty()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(selectedMessageIds.size.toString() + " selected", modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = {
-                        val selectedText = messages.filter { it.id in selectedMessageIds }.joinToString("\n\n") { it.text }
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Telegram messages", selectedText))
-                        selectedMessageIds = emptySet()
-                    }) { Text("Copy") }
-                    OutlinedButton(onClick = {
-                        val selectedText = messages.filter { it.id in selectedMessageIds }.joinToString("\n\n") { it.text }
-                        runCatching {
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, selectedText), "Share messages"))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(selectedMessageIds.size.toString() + " selected", style = MaterialTheme.typography.titleSmall)
+                        OutlinedButton(onClick = { selectedMessageIds = emptySet() }) { Text("Cancel") }
+                    }
+                    val selectedMessages = messages.filter { it.id in selectedMessageIds }
+                    val selectedAudioIds = selectedMessages.filter { it.mimeType?.startsWith("audio/") == true }.mapNotNull { it.fileId }
+                    val downloadedAudioIds = selectedMessages.filter { it.mimeType?.startsWith("audio/") == true && it.fileId?.let { id -> downloads[id]?.isComplete == true } == true }.mapNotNull { it.fileId }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            val selectedText = selectedMessages.joinToString("\n\n") { it.text }
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Telegram messages", selectedText))
+                        }) { Text("Copy") }
+                        OutlinedButton(onClick = {
+                            val selectedText = selectedMessages.joinToString("\n\n") { it.text }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, selectedText), "Share messages"))
+                            }
+                        }) { Text("Share") }
+                    }
+                    if (selectedAudioIds.isNotEmpty() || downloadedAudioIds.isNotEmpty()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (selectedAudioIds.isNotEmpty()) {
+                                Button(onClick = {
+                                    TelegramAudioDownloadWorker.enqueue(context, selectedAudioIds)
+                                    selectedMessageIds = emptySet()
+                                    Toast.makeText(context, "Queued ${selectedAudioIds.size} song(s). Downloads continue in the background.", Toast.LENGTH_LONG).show()
+                                }) { Text("Download selected") }
+                            }
+                            if (downloadedAudioIds.isNotEmpty()) {
+                                OutlinedButton(onClick = {
+                                    TelegramClientManager.exportDownloadedAudiosToPhone(context, downloadedAudioIds)
+                                    selectedMessageIds = emptySet()
+                                }) { Text("Export selected") }
+                            }
                         }
-                        selectedMessageIds = emptySet()
-                    }) { Text("Share") }
-                    OutlinedButton(onClick = { selectedMessageIds = emptySet() }) { Text("Cancel") }
+                    }
                 }
-            } else {
+            }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Messages", "Media", "Links").forEach { filter ->
                         if (messageFilter == filter) Button(onClick = { messageFilter = filter }) { Text(filter) }
@@ -221,29 +247,59 @@ fun TelegramScreen() {
                         message.fileId?.let { fileId ->
                             val download = downloads[fileId]
                             val completedPath = download?.path?.takeIf { download.isComplete && it.isNotBlank() }
-                            if (completedPath != null && message.mimeType?.startsWith("image/") == true) {
+                            if (message.mimeType?.startsWith("audio/") == true) {
+                                val thumbnailPath = message.thumbnailFileId?.let { downloads[it] }?.let { if (it.isComplete) it.path else null }?.takeIf { it.isNotBlank() }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Surface(
+                                        modifier = Modifier.size(68.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        if (thumbnailPath != null) {
+                                            AsyncImage(model = File(thumbnailPath), contentDescription = "Album cover")
+                                        } else {
+                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                Text("♫", style = MaterialTheme.typography.headlineMedium)
+                                            }
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(message.audioTitle?.takeIf { it.isNotBlank() } ?: message.fileName ?: "Audio", style = MaterialTheme.typography.titleSmall)
+                                        if (!message.audioPerformer.isNullOrBlank()) Text(message.audioPerformer, style = MaterialTheme.typography.bodySmall)
+                                        Text(if (download?.isComplete == true) "Downloaded in PixelPlayer" else "Telegram audio", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (download?.isDownloading == true) {
+                                            val fraction = if (download.totalBytes > 0L) (download.downloadedBytes.toFloat() / download.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                                            LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
+                                            Text(if (download.totalBytes > 0L) (download.downloadedBytes / 1024).toString() + " KB / " + (download.totalBytes / 1024).toString() + " KB" else "Downloading…", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    if (download?.isComplete == true) {
+                                        OutlinedButton(onClick = { TelegramClientManager.openDownloadedFile(context, fileId) }) { Text("Open") }
+                                    } else if (download?.isDownloading == true) {
+                                        Text("Queued", style = MaterialTheme.typography.labelSmall)
+                                    } else {
+                                        OutlinedButton(onClick = {
+                                            TelegramAudioDownloadWorker.enqueue(context, listOf(fileId))
+                                            Toast.makeText(context, "Song queued for background download.", Toast.LENGTH_SHORT).show()
+                                        }) { Text("Download") }
+                                    }
+                                }
+                            } else if (completedPath != null && message.mimeType?.startsWith("image/") == true) {
                                 AsyncImage(
                                     model = File(completedPath),
                                     contentDescription = message.fileName ?: "Telegram image",
                                     modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
                                 )
-                            }
-                            if (download?.isDownloading == true) {
+                                OutlinedButton(onClick = { TelegramClientManager.openDownloadedFile(context, fileId) }) { Text("Open " + (message.fileName ?: "media")) }
+                            } else if (download?.isDownloading == true) {
                                 val fraction = if (download.totalBytes > 0L) (download.downloadedBytes.toFloat() / download.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
                                 LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
-                                Text(if (download.totalBytes > 0L) (download.downloadedBytes / 1024).toString() + " KB / " + (download.totalBytes / 1024).toString() + " KB" else "Downloading…", style = MaterialTheme.typography.labelSmall)
+                                Text("Downloading…", style = MaterialTheme.typography.labelSmall)
                                 OutlinedButton(onClick = { TelegramClientManager.pauseDownload(fileId) }) { Text("Pause download") }
                             } else if (download?.isComplete == true) {
                                 OutlinedButton(onClick = { TelegramClientManager.openDownloadedFile(context, fileId) }) { Text("Open " + (message.fileName ?: "media")) }
                             } else {
-                                OutlinedButton(onClick = { TelegramClientManager.downloadFile(fileId) }) {
-                                    Text(if (download == null) "Download " + (message.fileName ?: "media") else "Resume download")
-                                }
-                            }
-                            if (message.mimeType?.startsWith("audio/") == true && download?.isComplete == true) {
-                                OutlinedButton(onClick = { TelegramClientManager.saveDownloadedAudioToLibrary(context, fileId) }) {
-                                    Text("Save to PixelPlayer music library")
-                                }
+                                OutlinedButton(onClick = { TelegramClientManager.downloadFile(fileId) }) { Text("Download " + (message.fileName ?: "media")) }
                             }
                         }
                         message.links.forEach { url ->

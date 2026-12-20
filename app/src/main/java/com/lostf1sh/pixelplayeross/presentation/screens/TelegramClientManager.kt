@@ -14,6 +14,13 @@ import com.lostf1sh.pixelplayeross.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
+import kotlin.coroutines.resume
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.util.Locale
@@ -40,7 +47,11 @@ data class TelegramMessage(
     val fileName: String? = null,
     val links: List<String> = emptyList(),
     val mimeType: String? = null,
-    val buttonRows: List<List<TelegramButton>> = emptyList()
+    val buttonRows: List<List<TelegramButton>> = emptyList(),
+    val audioTitle: String? = null,
+    val audioPerformer: String? = null,
+    val audioDuration: Int? = null,
+    val thumbnailFileId: Int? = null
 )
 
 object TelegramClientManager {
@@ -296,6 +307,10 @@ object TelegramClientManager {
         var fileId: Int? = null
         var fileName: String? = null
         var mimeType: String? = null
+        var audioTitle: String? = null
+        var audioPerformer: String? = null
+        var audioDuration: Int? = null
+        var thumbnailFileId: Int? = null
         when (val content = message.content) {
             is TdApi.MessageText -> body = content.text.text
             is TdApi.MessagePhoto -> {
@@ -315,6 +330,11 @@ object TelegramClientManager {
                 fileId = content.audio.audio.id
                 fileName = content.audio.fileName
                 mimeType = content.audio.mimeType
+                audioTitle = content.audio.title
+                audioPerformer = content.audio.performer
+                audioDuration = content.audio.duration
+                thumbnailFileId = content.audio.albumCoverThumbnail?.file?.id
+                    ?: content.audio.externalAlbumCovers?.firstOrNull()?.file?.id
             }
             is TdApi.MessageVideo -> {
                 body = content.caption?.text.orEmpty().ifBlank { "Video" }
@@ -372,10 +392,9 @@ object TelegramClientManager {
             }
         }
         val links = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).findAll(body).map { it.value.trimEnd('.', ',', ')') }.toList()
-        return TelegramMessage(
-            message.id, message.chatId, message.isOutgoing, message.date, body,
-            fileId, fileName, links, mimeType, rows
-        )
+        fileId?.let { id -> client?.send(TdApi.GetFile(id)) { result -> if (result is TdApi.File) updateFile(result) } }
+        thumbnailFileId?.let { id -> client?.send(TdApi.DownloadFile(id, 1, 0, 0, false)) { result -> if (result is TdApi.File) updateFile(result) } }
+        return TelegramMessage(message.id, message.chatId, message.isOutgoing, message.date, body, fileId, fileName, links, mimeType, rows, audioTitle, audioPerformer, audioDuration, thumbnailFileId)
     }
 
     private fun updateFile(file: TdApi.File?) {
@@ -412,6 +431,31 @@ object TelegramClientManager {
         send(TdApi.DownloadFile(fileId, 16, 0, 0, false)) { result ->
             if (result is TdApi.File) updateFile(result)
         }
+    }
+
+    fun downloadThumbnail(fileId: Int) {
+        send(TdApi.DownloadFile(fileId, 1, 0, 0, false)) { result -> if (result is TdApi.File) updateFile(result) }
+    }
+
+    suspend fun downloadFileAndWait(fileId: Int, onProgress: (TelegramDownloadState) -> Unit): Boolean = coroutineScope {
+        val observer = launch { downloads.mapNotNull { it[fileId] }.distinctUntilChanged().collect(onProgress) }
+        val activeClient = client
+        val completed = if (activeClient == null) false else suspendCancellableCoroutine { continuation ->
+            activeClient.send(TdApi.DownloadFile(fileId, 16, 0, 0, true)) { result ->
+                val success = result is TdApi.File && result.local?.isDownloadingCompleted == true
+                if (result is TdApi.File) updateFile(result)
+                if (continuation.isActive) continuation.resume(success)
+            }
+        }
+        observer.cancel()
+        completed
+    }
+
+    fun exportDownloadedAudiosToPhone(context: Context, fileIds: List<Int>) {
+        val completed = fileIds.distinct().filter { id -> mutableDownloads.value[id]?.isComplete == true || filesById[id]?.local?.isDownloadingCompleted == true }
+        if (completed.isEmpty()) { mutableMessagesError.value = "None of the selected songs have finished downloading yet."; return }
+        completed.forEach { saveDownloadedAudioToLibrary(context, it) }
+        mutableMessagesError.value = "Exported ${completed.size} song(s) to Music/PixelPlayer/Telegram."
     }
 
     fun pauseDownload(fileId: Int) {
