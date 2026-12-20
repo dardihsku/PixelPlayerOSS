@@ -1,45 +1,66 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
 @Composable
 fun AddScreen(onTelegramClick: () -> Unit) {
+    val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(headerContainerColor)
     ) {
-        Text(
-            text = "Add",
-            style = MaterialTheme.typography.headlineMedium
+        TopAppBar(
+            title = {
+                Text(
+                    text = "Add Music",
+                    modifier = Modifier,
+                    fontFamily = RoundedSans,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 40.sp,
+                    letterSpacing = 1.sp
+                )
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent
+            )
         )
 
-        Text(
-            text = "Connect your favourite services.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-
-        Button(
-            onClick = onTelegramClick,
-            modifier = Modifier.fillMaxWidth()
+        PrimaryScrollableTabRow(
+            selectedTabIndex = 0,
+            containerColor = Color.Transparent,
+            edgePadding = androidx.compose.ui.unit.dp(12),
+            indicator = {},
+            divider = {}
         ) {
-            Text("Telegram")
+            Tab(
+                selected = true,
+                onClick = onTelegramClick,
+                text = {
+                    Text(
+                        text = "TELEGRAM",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            )
         }
-
-        Text(
-            text = "Connect your Telegram account to access your chats.",
-            style = MaterialTheme.typography.bodyMedium
-        )
     }
 }
