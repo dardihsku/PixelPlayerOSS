@@ -320,6 +320,24 @@ object TelegramClientManager {
                 fileName = content.animation.fileName
                 mimeType = content.animation.mimeType
             }
+            is TdApi.MessageVoiceNote -> {
+                body = content.caption?.text.orEmpty().ifBlank { "Voice message" }
+                fileId = content.voiceNote.voice.id
+                fileName = "Voice message"
+                mimeType = content.voiceNote.mimeType
+            }
+            is TdApi.MessageVideoNote -> {
+                body = "Video message"
+                fileId = content.videoNote.video.id
+                fileName = "Video message"
+                mimeType = "video/mp4"
+            }
+            is TdApi.MessageSticker -> {
+                body = "Sticker " + content.sticker.emoji.orEmpty()
+                fileId = content.sticker.sticker.id
+                fileName = "Sticker"
+                mimeType = "image/webp"
+            }
             else -> body = "Unsupported message type"
         }
         val rows = mutableListOf<List<TelegramButton>>()
