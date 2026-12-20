@@ -2,10 +2,15 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -25,6 +30,8 @@ import androidx.compose.ui.unit.dp
 fun TelegramScreen() {
     val context = LocalContext.current
     val state by TelegramClientManager.state.collectAsState()
+    val chats by TelegramClientManager.chats.collectAsState()
+    val selectedChatIds by TelegramClientManager.selectedChatIds.collectAsState()
     var input by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
@@ -94,6 +101,51 @@ fun TelegramScreen() {
                 "You're signed in. Your Telegram session is stored privately on this device.",
                 style = MaterialTheme.typography.bodyMedium
             )
+            Text(
+                "Choose which chats should appear in PixelPlayer:",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            if (chats.isEmpty()) {
+                Text(
+                    "Loading your Telegram chats… If this stays empty, reopen this screen and try again.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                Text(
+                    "${selectedChatIds.size} selected",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(chats, key = { it.id }) { chat ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(chat.title, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Show in PixelPlayer",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Checkbox(
+                                checked = chat.id in selectedChatIds,
+                                onCheckedChange = { checked ->
+                                    TelegramClientManager.setChatSelected(chat.id, checked)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
