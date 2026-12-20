@@ -10,6 +10,7 @@ sealed class Screen(val route: String) {
     object Search : Screen("search")
     object Library : Screen("library")
     object Add : Screen("add")
+    object Telegram : Screen("telegram")
     object Settings : Screen("settings")
     object Accounts : Screen("settings_accounts?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =
@@ -39,7 +40,7 @@ sealed class Screen(val route: String) {
         fun createRoute(playlistId: String) = "playlist_detail/$playlistId"
     }
 
-    object  DailyMixScreen : Screen("daily_mix")
+    object DailyMixScreen : Screen("daily_mix")
     object RecentlyPlayed : Screen("recently_played")
     object Stats : Screen("stats")
     object Recap : Screen("recap/{year}") {
@@ -94,5 +95,4 @@ sealed class Screen(val route: String) {
     object AudioBookmarkFolder : Screen("audio_bookmarks/{songId}") {
         fun createRoute(songId: String) = "audio_bookmarks/${Uri.encode(songId)}"
     }
-
 }
