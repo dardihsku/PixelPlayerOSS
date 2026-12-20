@@ -1,31 +1,40 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,12 +42,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import java.io.File
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TelegramScreen() {
     val context = LocalContext.current
@@ -46,17 +59,35 @@ fun TelegramScreen() {
     val chats by TelegramClientManager.chats.collectAsState()
     val selectedChatIds by TelegramClientManager.selectedChatIds.collectAsState()
     val messages by TelegramClientManager.messages.collectAsState()
+    val downloads by TelegramClientManager.downloads.collectAsState()
+    val messagesLoading by TelegramClientManager.messagesLoading.collectAsState()
+    val messagesError by TelegramClientManager.messagesError.collectAsState()
     var input by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf("") }
     var selectionConfirmed by rememberSaveable { mutableStateOf(false) }
     var activeChatId by rememberSaveable { mutableStateOf<Long?>(null) }
     var messageFilter by rememberSaveable { mutableStateOf("Messages") }
+    var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val listState = rememberLazyListState()
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val chatId = activeChatId
         if (uri != null && chatId != null) TelegramClientManager.sendAudio(context, chatId, uri)
     }
 
     LaunchedEffect(Unit) { TelegramClientManager.start(context) }
+    LaunchedEffect(state.step) {
+        if (state.step == TelegramLoginStep.CONNECTED) {
+            selectionConfirmed = TelegramClientManager.isChatSelectionConfirmed()
+        }
+    }
+    LaunchedEffect(activeChatId, messageFilter) {
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }.collect { position ->
+            if (position.first && position.second <= 2) TelegramClientManager.loadMoreMessages()
+        }
+    }
+    LaunchedEffect(messagesError) {
+        if (!messagesError.isNullOrBlank()) Toast.makeText(context, messagesError, Toast.LENGTH_LONG).show()
+    }
 
     val fieldLabel = when (state.step) {
         TelegramLoginStep.PHONE -> "Phone number"
@@ -67,14 +98,20 @@ fun TelegramScreen() {
         else -> ""
     }
 
-    Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (state.step != TelegramLoginStep.CONNECTED) {
             Text("Telegram", style = MaterialTheme.typography.headlineMedium)
             Text(state.message, style = MaterialTheme.typography.bodyMedium)
             if (fieldLabel.isNotEmpty()) {
                 OutlinedTextField(
-                    value = input, onValueChange = { input = it }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(fieldLabel) }, singleLine = true,
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(fieldLabel) },
+                    singleLine = true,
                     visualTransformation = if (state.step == TelegramLoginStep.PASSWORD) PasswordVisualTransformation() else VisualTransformation.None
                 )
                 Button(onClick = {
@@ -95,80 +132,208 @@ fun TelegramScreen() {
             val chat = chats.firstOrNull { it.id == activeChatId }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(chat?.title ?: "Telegram chat", style = MaterialTheme.typography.titleLarge)
-                OutlinedButton(onClick = { activeChatId = null }) { Text("Back") }
+                OutlinedButton(onClick = {
+                    activeChatId = null
+                    selectedMessageIds = emptySet()
+                }) { Text("Back") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Messages", "Media", "Links").forEach { filter ->
-                    if (messageFilter == filter) Button(onClick = { messageFilter = filter }) { Text(filter) }
-                    else OutlinedButton(onClick = { messageFilter = filter }) { Text(filter) }
+            if (selectedMessageIds.isNotEmpty()) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(selectedMessageIds.size.toString() + " selected", modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        val selectedText = messages.filter { it.id in selectedMessageIds }.joinToString("\n\n") { it.text }
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Telegram messages", selectedText))
+                        selectedMessageIds = emptySet()
+                    }) { Text("Copy") }
+                    OutlinedButton(onClick = {
+                        val selectedText = messages.filter { it.id in selectedMessageIds }.joinToString("\n\n") { it.text }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, selectedText), "Share messages"))
+                        }
+                        selectedMessageIds = emptySet()
+                    }) { Text("Share") }
+                    OutlinedButton(onClick = { selectedMessageIds = emptySet() }) { Text("Cancel") }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Messages", "Media", "Links").forEach { filter ->
+                        if (messageFilter == filter) Button(onClick = { messageFilter = filter }) { Text(filter) }
+                        else OutlinedButton(onClick = {
+                            messageFilter = filter
+                            selectedMessageIds = emptySet()
+                            TelegramClientManager.loadSharedMessages(activeChatId!!, filter)
+                        }) { Text(filter) }
+                    }
                 }
             }
             val visibleMessages = when (messageFilter) {
                 "Media" -> messages.filter { it.fileId != null }
-                "Links" -> messages.filter { it.links.isNotEmpty() }
                 else -> messages
             }
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (messagesError != null) {
+                Text(messagesError ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (messagesLoading && visibleMessages.isEmpty()) {
+                Text("Loading messages…", style = MaterialTheme.typography.bodyMedium)
+            } else if (!messagesLoading && visibleMessages.isEmpty()) {
+                Text(
+                    when (messageFilter) {
+                        "Media" -> "No shared media found in this chat."
+                        "Links" -> "No shared links found in this chat."
+                        else -> "No messages yet."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(visibleMessages, key = { it.id }) { message ->
+                    val isSelected = message.id in selectedMessageIds
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                            .background(if (message.outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                else if (message.outgoing) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                RoundedCornerShape(16.dp)
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    if (selectedMessageIds.isNotEmpty()) {
+                                        selectedMessageIds = if (isSelected) selectedMessageIds - message.id else selectedMessageIds + message.id
+                                    }
+                                },
+                                onLongClick = {
+                                    selectedMessageIds = selectedMessageIds + message.id
+                                }
+                            )
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (isSelected) Text("Selected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text(message.text, style = MaterialTheme.typography.bodyLarge)
-                        if (message.fileId != null) {
-                            OutlinedButton(onClick = { TelegramClientManager.downloadFile(message.fileId) }) {
-                                Text("Download ${message.fileName ?: "media"}")
+                        message.fileId?.let { fileId ->
+                            val download = downloads[fileId]
+                            val completedPath = download?.path?.takeIf { download.isComplete && it.isNotBlank() }
+                            if (completedPath != null && message.mimeType?.startsWith("image/") == true) {
+                                AsyncImage(
+                                    model = File(completedPath),
+                                    contentDescription = message.fileName ?: "Telegram image",
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                                )
+                            }
+                            if (download?.isDownloading == true) {
+                                val fraction = if (download.totalBytes > 0L) (download.downloadedBytes.toFloat() / download.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                                LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
+                                Text(if (download.totalBytes > 0L) (download.downloadedBytes / 1024).toString() + " KB / " + (download.totalBytes / 1024).toString() + " KB" else "Downloading…", style = MaterialTheme.typography.labelSmall)
+                                OutlinedButton(onClick = { TelegramClientManager.pauseDownload(fileId) }) { Text("Pause download") }
+                            } else if (download?.isComplete == true) {
+                                OutlinedButton(onClick = { TelegramClientManager.openDownloadedFile(context, fileId) }) { Text("Open " + (message.fileName ?: "media")) }
+                            } else {
+                                OutlinedButton(onClick = { TelegramClientManager.downloadFile(fileId) }) {
+                                    Text(if (download == null) "Download " + (message.fileName ?: "media") else "Resume download")
+                                }
+                            }
+                            if (message.mimeType?.startsWith("audio/") == true && download?.isComplete == true) {
+                                OutlinedButton(onClick = { TelegramClientManager.saveDownloadedAudioToLibrary(context, fileId) }) {
+                                    Text("Save to PixelPlayer music library")
+                                }
                             }
                         }
                         message.links.forEach { url ->
-                            Text(url, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            })
+                            Text(
+                                url,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }
+                            )
                         }
-                        message.buttons.forEach { button ->
-                            OutlinedButton(onClick = {
-                                if (button.url != null) {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(button.url))) }
-                                } else TelegramClientManager.pressButton(message.chatId, message.id, button)
-                            }) { Text(button.label) }
+                        message.buttonRows.forEach { row ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                row.forEach { button ->
+                                    OutlinedButton(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            when {
+                                                button.url != null -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(button.url))) }
+                                                button.actionType.startsWith("request_") -> Toast.makeText(context, "This Telegram button requires a device permission or picker that isn't available in this interface yet.", Toast.LENGTH_LONG).show()
+                                                else -> TelegramClientManager.pressButton(message.chatId, message.id, button)
+                                            }
+                                        }
+                                    ) { Text(button.label) }
+                                }
+                            }
                         }
                         Text(if (message.outgoing) "You" else "Telegram", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (messagesLoading && visibleMessages.isNotEmpty()) {
+                    item { Text("Loading older messages…", style = MaterialTheme.typography.labelSmall) }
+                }
             }
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { audioPicker.launch("audio/*") }) { Text("Audio") }
-                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 4)
-                Button(onClick = { TelegramClientManager.sendText(activeChatId!!, draft); draft = "" }, enabled = draft.isNotBlank()) { Text("Send") }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message") },
+                    maxLines = 4
+                )
+                Button(onClick = {
+                    TelegramClientManager.sendText(activeChatId!!, draft)
+                    draft = ""
+                }, enabled = draft.isNotBlank()) { Text("Send") }
             }
         } else if (!selectionConfirmed) {
             Text("Choose chats", style = MaterialTheme.typography.headlineSmall)
-            Text("Select the Telegram chats you want to show in PixelPlayer. This only changes this app's list; it won't delete or archive anything in Telegram.", style = MaterialTheme.typography.bodyMedium)
-            Text("${selectedChatIds.size} selected", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "Select the Telegram chats you want to show in PixelPlayer. This only changes this app's list; it won't delete or archive anything in Telegram.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(selectedChatIds.size.toString() + " selected", style = MaterialTheme.typography.labelLarge)
+            if (chats.isEmpty()) Text("Loading your Telegram chats…", style = MaterialTheme.typography.bodyMedium)
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(chats, key = { it.id }) { chat ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(modifier = Modifier.weight(1f)) { Text(chat.title, style = MaterialTheme.typography.bodyLarge); Text("Show in PixelPlayer", style = MaterialTheme.typography.bodySmall) }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(chat.title, style = MaterialTheme.typography.bodyLarge)
+                            Text("Show in PixelPlayer", style = MaterialTheme.typography.bodySmall)
+                        }
                         Checkbox(checked = chat.id in selectedChatIds, onCheckedChange = { TelegramClientManager.setChatSelected(chat.id, it) })
                     }
                 }
             }
-            Button(onClick = { selectionConfirmed = true }, modifier = Modifier.fillMaxWidth(), enabled = selectedChatIds.isNotEmpty()) { Text("Proceed") }
+            Button(
+                onClick = {
+                    selectionConfirmed = true
+                    TelegramClientManager.setChatSelectionConfirmed(true)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = selectedChatIds.isNotEmpty()
+            ) { Text("Proceed") }
         } else {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Chats", style = MaterialTheme.typography.headlineSmall)
-                OutlinedButton(onClick = { selectionConfirmed = false }) { Text("Change chats") }
+                OutlinedButton(onClick = {
+                    selectionConfirmed = false
+                    TelegramClientManager.setChatSelectionConfirmed(false)
+                }) { Text("Change chats") }
             }
             val visibleChats = chats.filter { it.id in selectedChatIds }
             if (visibleChats.isEmpty()) Text("No chats selected. Choose chats to display.")
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(visibleChats, key = { it.id }) { chat ->
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
                             activeChatId = chat.id
                             messageFilter = "Messages"
+                            selectedMessageIds = emptySet()
                             TelegramClientManager.openChat(chat.id)
                         },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)

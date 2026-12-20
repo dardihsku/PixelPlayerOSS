@@ -3,6 +3,12 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 import android.content.Context
 import android.os.Build
 import android.net.Uri
+import android.content.ContentValues
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import java.io.File
 import com.lostf1sh.pixelplayeross.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +27,8 @@ data class TelegramLoginState(
 
 data class TelegramChat(val id: Long, val title: String)
 
-data class TelegramButton(val label: String, val url: String? = null, val callbackData: ByteArray? = null)
+data class TelegramButton(val label: String, val url: String? = null, val callbackData: ByteArray? = null, val actionType: String = "text")
+data class TelegramDownloadState(val fileId: Int, val downloadedBytes: Long, val totalBytes: Long, val isDownloading: Boolean, val isComplete: Boolean, val path: String)
 
 data class TelegramMessage(
     val id: Long,
@@ -32,7 +39,8 @@ data class TelegramMessage(
     val fileId: Int? = null,
     val fileName: String? = null,
     val links: List<String> = emptyList(),
-    val buttons: List<TelegramButton> = emptyList()
+    val mimeType: String? = null,
+    val buttonRows: List<List<TelegramButton>> = emptyList()
 )
 
 object TelegramClientManager {
@@ -44,8 +52,20 @@ object TelegramClientManager {
     val selectedChatIds: StateFlow<Set<Long>> = mutableSelectedChatIds.asStateFlow()
     private val mutableMessages = MutableStateFlow<List<TelegramMessage>>(emptyList())
     val messages: StateFlow<List<TelegramMessage>> = mutableMessages.asStateFlow()
+    private val mutableDownloads = MutableStateFlow<Map<Int, TelegramDownloadState>>(emptyMap())
+    val downloads: StateFlow<Map<Int, TelegramDownloadState>> = mutableDownloads.asStateFlow()
+    private val mutableMessagesLoading = MutableStateFlow(false)
+    val messagesLoading: StateFlow<Boolean> = mutableMessagesLoading.asStateFlow()
+    private val mutableMessagesError = MutableStateFlow<String?>(null)
+    val messagesError: StateFlow<String?> = mutableMessagesError.asStateFlow()
 
     private val chatsById = LinkedHashMap<Long, TelegramChat>()
+    private val filesById = java.util.concurrent.ConcurrentHashMap<Int, TdApi.File>()
+    private var oldestMessageId = 0L
+    private var nextSharedFromMessageId = 0L
+    private var currentHistoryFilter = "Messages"
+    private var canLoadMore = false
+    private var loadingMore = false
     @Volatile private var client: Client? = null
     @Volatile private var parametersSent = false
     @Volatile private var chatsRequested = false
@@ -76,6 +96,7 @@ object TelegramClientManager {
                 is TdApi.UpdateNewChat -> updateChat(update.chat)
                 is TdApi.UpdateChatTitle -> updateChatTitle(update.chatId, update.title)
                 is TdApi.UpdateNewMessage -> updateMessage(update.message)
+                is TdApi.UpdateFile -> updateFile(update.file)
             }
         }, { it.printStackTrace() }, { it.printStackTrace() })
         client?.send(TdApi.GetAuthorizationState(), null)
@@ -150,6 +171,12 @@ object TelegramClientManager {
         }
     }
 
+    fun isChatSelectionConfirmed(): Boolean = preferences?.getBoolean("chat_selection_confirmed", false) ?: false
+
+    fun setChatSelectionConfirmed(confirmed: Boolean) {
+        preferences?.edit()?.putBoolean("chat_selection_confirmed", confirmed)?.apply()
+    }
+
     fun setChatSelected(chatId: Long, selected: Boolean) {
         val updated = mutableSelectedChatIds.value.toMutableSet()
         if (selected) updated.add(chatId) else updated.remove(chatId)
@@ -159,13 +186,91 @@ object TelegramClientManager {
 
     fun openChat(chatId: Long) {
         activeChatId = chatId
+        currentHistoryFilter = "Messages"
+        oldestMessageId = 0L
+        nextSharedFromMessageId = 0L
+        canLoadMore = false
+        loadingMore = false
         mutableMessages.value = emptyList()
+        mutableMessagesError.value = null
+        mutableMessagesLoading.value = true
         client?.send(TdApi.GetChatHistory(chatId, 0, 0, 100, false)) { result ->
+            mutableMessagesLoading.value = false
             if (result is TdApi.Messages) {
-                mutableMessages.value = result.messages.mapNotNull { toTelegramMessage(it) }.sortedBy { it.id }
+                val converted = result.messages.mapNotNull { toTelegramMessage(it) }.sortedBy { it.id }
+                mutableMessages.value = converted
+                oldestMessageId = converted.firstOrNull()?.id ?: 0L
+                canLoadMore = result.messages.size >= 100
             } else if (result is TdApi.Error) {
-                mutableState.value = mutableState.value.copy(message = "Could not load chat history: ${result.message}")
+                mutableMessagesError.value = result.message
             }
+        }
+    }
+
+    fun loadSharedMessages(chatId: Long, filter: String) {
+        activeChatId = chatId
+        currentHistoryFilter = filter
+        nextSharedFromMessageId = 0L
+        canLoadMore = true
+        loadingMore = false
+        mutableMessages.value = emptyList()
+        mutableMessagesError.value = null
+        mutableMessagesLoading.value = true
+        requestSharedMessages(chatId, filter, 0L, true)
+    }
+
+    private fun requestSharedMessages(chatId: Long, filter: String, fromMessageId: Long, replace: Boolean) {
+        val searchFilter: TdApi.SearchMessagesFilter = when (filter) {
+            "Links" -> TdApi.SearchMessagesFilterUrl()
+            "Media" -> TdApi.SearchMessagesFilterEmpty()
+            else -> TdApi.SearchMessagesFilterEmpty()
+        }
+        client?.send(TdApi.SearchChatMessages(chatId, null, "", null, fromMessageId, 0, 50, searchFilter)) { result ->
+            mutableMessagesLoading.value = false
+            loadingMore = false
+            if (result is TdApi.FoundChatMessages) {
+                val converted = result.messages.mapNotNull { toTelegramMessage(it) }.sortedBy { it.id }
+                val combined = if (replace) converted else (mutableMessages.value + converted).distinctBy { it.id }.sortedBy { it.id }
+                mutableMessages.value = if (filter == "Media") combined.filter { it.fileId != null } else combined
+                nextSharedFromMessageId = result.nextFromMessageId
+                canLoadMore = result.nextFromMessageId != 0L
+            } else if (result is TdApi.Error) {
+                mutableMessagesError.value = result.message
+            }
+        }
+    }
+
+    fun loadMoreMessages() {
+        val chatId = activeChatId ?: return
+        if (loadingMore || !canLoadMore) return
+        loadingMore = true
+        mutableMessagesLoading.value = true
+        if (currentHistoryFilter == "Messages") {
+            val fromId = oldestMessageId
+            if (fromId == 0L) {
+                loadingMore = false
+                mutableMessagesLoading.value = false
+                return
+            }
+            client?.send(TdApi.GetChatHistory(chatId, fromId, 0, 50, false)) { result ->
+                mutableMessagesLoading.value = false
+                loadingMore = false
+                if (result is TdApi.Messages) {
+                    val converted = result.messages.mapNotNull { toTelegramMessage(it) }
+                    mutableMessages.value = (converted + mutableMessages.value).distinctBy { it.id }.sortedBy { it.id }
+                    oldestMessageId = mutableMessages.value.firstOrNull()?.id ?: oldestMessageId
+                    canLoadMore = result.messages.size >= 50 && converted.isNotEmpty()
+                } else if (result is TdApi.Error) mutableMessagesError.value = result.message
+            }
+        } else {
+            val fromId = nextSharedFromMessageId
+            if (fromId == 0L) {
+                loadingMore = false
+                mutableMessagesLoading.value = false
+                canLoadMore = false
+                return
+            }
+            requestSharedMessages(chatId, currentHistoryFilter, fromId, false)
         }
     }
 
@@ -182,32 +287,84 @@ object TelegramClientManager {
         var body = ""
         var fileId: Int? = null
         var fileName: String? = null
+        var mimeType: String? = null
         when (val content = message.content) {
             is TdApi.MessageText -> body = content.text.text
             is TdApi.MessagePhoto -> {
                 body = content.caption?.text.orEmpty().ifBlank { "Photo" }
                 fileId = content.photo.sizes.lastOrNull()?.photo?.id
                 fileName = "Photo"
+                mimeType = "image/jpeg"
             }
-            is TdApi.MessageDocument -> { body = content.caption?.text.orEmpty().ifBlank { content.document.fileName }; fileId = content.document.document.id; fileName = content.document.fileName }
-            is TdApi.MessageAudio -> { body = content.caption?.text.orEmpty().ifBlank { content.audio.title.ifBlank { content.audio.fileName } }; fileId = content.audio.audio.id; fileName = content.audio.fileName }
-            is TdApi.MessageVideo -> { body = content.caption?.text.orEmpty().ifBlank { "Video" }; fileId = content.video.video.id; fileName = "Video" }
-            is TdApi.MessageAnimation -> { body = content.caption?.text.orEmpty().ifBlank { "Animation" }; fileId = content.animation.animation.id; fileName = "Animation" }
+            is TdApi.MessageDocument -> {
+                body = content.caption?.text.orEmpty().ifBlank { content.document.fileName }
+                fileId = content.document.document.id
+                fileName = content.document.fileName
+                mimeType = content.document.mimeType
+            }
+            is TdApi.MessageAudio -> {
+                body = content.caption?.text.orEmpty().ifBlank { content.audio.title.ifBlank { content.audio.fileName } }
+                fileId = content.audio.audio.id
+                fileName = content.audio.fileName
+                mimeType = content.audio.mimeType
+            }
+            is TdApi.MessageVideo -> {
+                body = content.caption?.text.orEmpty().ifBlank { "Video" }
+                fileId = content.video.video.id
+                fileName = content.video.fileName
+                mimeType = content.video.mimeType
+            }
+            is TdApi.MessageAnimation -> {
+                body = content.caption?.text.orEmpty().ifBlank { "Animation" }
+                fileId = content.animation.animation.id
+                fileName = content.animation.fileName
+                mimeType = content.animation.mimeType
+            }
             else -> body = "Unsupported message type"
         }
-        val buttons = mutableListOf<TelegramButton>()
+        val rows = mutableListOf<List<TelegramButton>>()
         when (val markup = message.replyMarkup) {
-            is TdApi.ReplyMarkupInlineKeyboard -> markup.rows.forEach { row -> row.forEach { button ->
-                when (val type = button.type) {
-                    is TdApi.InlineKeyboardButtonTypeUrl -> buttons.add(TelegramButton(button.text, url = type.url))
-                    is TdApi.InlineKeyboardButtonTypeCallback -> buttons.add(TelegramButton(button.text, callbackData = type.data))
-                    else -> buttons.add(TelegramButton(button.text))
-                }
-            } }
-            is TdApi.ReplyMarkupShowKeyboard -> markup.rows.forEach { row -> row.forEach { button -> buttons.add(TelegramButton(button.text)) } }
+            is TdApi.ReplyMarkupInlineKeyboard -> markup.rows.forEach { row ->
+                rows.add(row.map { button ->
+                    when (val type = button.type) {
+                        is TdApi.InlineKeyboardButtonTypeUrl -> TelegramButton(button.text, url = type.url, actionType = "url")
+                        is TdApi.InlineKeyboardButtonTypeCallback -> TelegramButton(button.text, callbackData = type.data, actionType = "callback")
+                        else -> TelegramButton(button.text)
+                    }
+                })
+            }
+            is TdApi.ReplyMarkupShowKeyboard -> markup.rows.forEach { row ->
+                rows.add(row.map { button ->
+                    val kind = when (button.type) {
+                        is TdApi.KeyboardButtonTypeRequestPhoneNumber -> "request_phone"
+                        is TdApi.KeyboardButtonTypeRequestLocation -> "request_location"
+                        is TdApi.KeyboardButtonTypeRequestPoll -> "request_poll"
+                        else -> "text"
+                    }
+                    TelegramButton(button.text, actionType = kind)
+                })
+            }
         }
         val links = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).findAll(body).map { it.value.trimEnd('.', ',', ')') }.toList()
-        return TelegramMessage(message.id, message.chatId, message.isOutgoing, message.date, body, fileId, fileName, links, buttons)
+        return TelegramMessage(
+            message.id, message.chatId, message.isOutgoing, message.date, body,
+            fileId, fileName, links, mimeType, rows
+        )
+    }
+
+    private fun updateFile(file: TdApi.File?) {
+        if (file == null) return
+        filesById[file.id] = file
+        val local = file.local
+        val state = TelegramDownloadState(
+            file.id,
+            local?.downloadedSize ?: 0L,
+            file.expectedSize.takeIf { it > 0 } ?: file.size,
+            local?.isDownloadingActive == true,
+            local?.isDownloadingCompleted == true,
+            local?.path.orEmpty()
+        )
+        mutableDownloads.value = mutableDownloads.value.toMutableMap().apply { put(file.id, state) }
     }
 
     fun sendText(chatId: Long, text: String) {
@@ -226,7 +383,63 @@ object TelegramClientManager {
     }
 
     fun downloadFile(fileId: Int) {
-        send(TdApi.DownloadFile(fileId, 16, 0, 0, true))
+        send(TdApi.DownloadFile(fileId, 16, 0, 0, false)) { result ->
+            if (result is TdApi.File) updateFile(result)
+        }
+    }
+
+    fun pauseDownload(fileId: Int) {
+        send(TdApi.CancelDownloadFile(fileId, false))
+    }
+
+    fun resumeDownload(fileId: Int) = downloadFile(fileId)
+
+    fun openDownloadedFile(context: Context, fileId: Int) {
+        val path = filesById[fileId]?.local?.path ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".provider", file)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure { mutableMessagesError.value = it.message ?: "Couldn't open this file." }
+    }
+
+    fun saveDownloadedAudioToLibrary(context: Context, fileId: Int) {
+        val local = filesById[fileId]?.local
+        val source = local?.path?.let(::File)
+        if (local?.isDownloadingCompleted != true || source == null || !source.exists()) {
+            mutableMessagesError.value = "Download the audio before saving it to your music library."
+            return
+        }
+        runCatching {
+            val resolver = context.contentResolver
+            val name = source.name.ifBlank { "Telegram audio" }
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(source.extension.lowercase()) ?: "audio/mpeg"
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.TITLE, source.nameWithoutExtension)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/PixelPlayer/Telegram")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+            }
+            val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("PixelPlayer couldn't create a music-library entry.")
+            resolver.openOutputStream(destination)?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("PixelPlayer couldn't write the downloaded audio.")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val ready = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                resolver.update(destination, ready, null, null)
+            } else {
+                MediaScannerConnection.scanFile(context, arrayOf(source.absolutePath), arrayOf(mime), null)
+            }
+            mutableMessagesError.value = "Saved to Music/PixelPlayer/Telegram."
+        }.onFailure {
+            mutableMessagesError.value = it.message ?: "Couldn't save this audio."
+        }
     }
 
     fun sendAudio(context: Context, chatId: Long, uri: Uri) {
@@ -255,13 +468,20 @@ object TelegramClientManager {
     fun submitEmailCode(code: String) = send(TdApi.CheckAuthenticationEmailCode(TdApi.EmailAddressAuthenticationCode(code.trim())))
 
     private fun send(function: TdApi.Function<*>) {
+        send(function) { }
+    }
+
+    private fun send(function: TdApi.Function<*>, callback: (TdApi.Object) -> Unit) {
         val activeClient = client
         if (activeClient == null) {
             mutableState.value = TelegramLoginState(TelegramLoginStep.ERROR, "Telegram is not initialized. Close and reopen this screen.")
             return
         }
         activeClient.send(function) { result ->
-            if (result is TdApi.Error) mutableState.value = mutableState.value.copy(message = result.message ?: "Telegram request failed.")
+            if (result is TdApi.Error) {
+                mutableState.value = mutableState.value.copy(message = result.message ?: "Telegram request failed.")
+                mutableMessagesError.value = result.message
+            } else callback(result)
         }
     }
 }
