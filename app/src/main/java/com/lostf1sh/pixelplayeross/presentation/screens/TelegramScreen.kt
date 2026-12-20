@@ -163,25 +163,12 @@ fun TelegramScreen() {
             if (selectedMessageIds.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(selectedMessageIds.size.toString() + " selected", style = MaterialTheme.typography.titleSmall)
+                        Text(selectedMessageIds.size.toString() + " songs selected", style = MaterialTheme.typography.titleSmall)
                         OutlinedButton(onClick = { selectedMessageIds = emptySet() }) { Text("Cancel") }
                     }
                     val selectedMessages = messages.filter { it.id in selectedMessageIds }
                     val selectedAudioIds = selectedMessages.filter { it.mimeType?.startsWith("audio/") == true }.mapNotNull { it.fileId }
                     val downloadedAudioIds = selectedMessages.filter { it.mimeType?.startsWith("audio/") == true && it.fileId?.let { id -> downloads[id]?.isComplete == true } == true }.mapNotNull { it.fileId }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = {
-                            val selectedText = selectedMessages.joinToString("\n\n") { it.text }
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Telegram messages", selectedText))
-                        }) { Text("Copy") }
-                        OutlinedButton(onClick = {
-                            val selectedText = selectedMessages.joinToString("\n\n") { it.text }
-                            runCatching {
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, selectedText), "Share messages"))
-                            }
-                        }) { Text("Share") }
-                    }
                     if (selectedAudioIds.isNotEmpty() || downloadedAudioIds.isNotEmpty()) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (selectedAudioIds.isNotEmpty()) {
@@ -248,12 +235,14 @@ fun TelegramScreen() {
                             )
                             .combinedClickable(
                                 onClick = {
-                                    if (selectedMessageIds.isNotEmpty()) {
+                                    if (message.mimeType?.startsWith("audio/") == true && selectedMessageIds.isNotEmpty()) {
                                         selectedMessageIds = if (isSelected) selectedMessageIds - message.id else selectedMessageIds + message.id
                                     }
                                 },
                                 onLongClick = {
-                                    selectedMessageIds = selectedMessageIds + message.id
+                                    if (message.mimeType?.startsWith("audio/") == true) {
+                                        selectedMessageIds = selectedMessageIds + message.id
+                                    }
                                 }
                             )
                             .padding(12.dp),
