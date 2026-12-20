@@ -2,6 +2,8 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 
 import android.content.Context
 import android.os.Build
+import android.net.Uri
+import java.io.File
 import com.lostf1sh.pixelplayeross.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -225,6 +227,25 @@ object TelegramClientManager {
 
     fun downloadFile(fileId: Int) {
         send(TdApi.DownloadFile(fileId, 16, 0, 0, true))
+    }
+
+    fun sendAudio(context: Context, chatId: Long, uri: Uri) {
+        try {
+            val name = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            } ?: "audio"
+            val safeName = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            val target = File(context.cacheDir, "telegram_outgoing_audio").apply { mkdirs() }
+            val file = File(target, "${System.currentTimeMillis()}_$safeName")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Can't read the selected audio file.")
+            val audio = TdApi.InputAudio(TdApi.InputFileLocal(file.absolutePath), null, 0, name.take(64), "")
+            send(TdApi.SendMessage(chatId, null, null, null, null, TdApi.InputMessageAudio(audio, null)))
+        } catch (error: Exception) {
+            mutableState.value = mutableState.value.copy(message = "Couldn't attach audio: ${error.message ?: "unknown error"}")
+        }
     }
 
     fun submitPhone(phone: String) = send(TdApi.SetAuthenticationPhoneNumber(phone.trim(), null))
