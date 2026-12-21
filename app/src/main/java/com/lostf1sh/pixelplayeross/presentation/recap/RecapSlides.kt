@@ -170,7 +170,7 @@ private fun IntroSlide(
         ) {
             RecapMorphBlob(color = palette.accent, active = isActive, modifier = Modifier.fillMaxSize())
             RecapHeadline(
-                text = String.format(LocalConfiguration.current.locales[0], "%d", slide.year),
+                text = slide.periodLabel ?: String.format(LocalConfiguration.current.locales[0], "%d", slide.year),
                 color = palette.onAccent,
                 maxFontSize = 104.sp,
                 minFontSize = 48.sp,
