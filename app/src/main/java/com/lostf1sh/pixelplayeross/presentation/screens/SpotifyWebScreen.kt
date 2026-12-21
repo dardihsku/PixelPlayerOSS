@@ -67,6 +67,11 @@ fun SpotifyWebScreen() {
                             val uri = request.url
                             val host = uri.host?.lowercase().orEmpty()
                             val allowed = uri.scheme == "https" && (host == "spotify.com" || host.endsWith(".spotify.com"))
+                            // Open Spotify authentication in the browser if it cannot run in WebView.
+                            if (request.isForMainFrame && uri.scheme == "https" && host == "accounts.spotify.com") {
+                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                return true
+                            }
                             if (allowed) return false
                             if (uri.scheme == "https" && request.isForMainFrame) {
                                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
