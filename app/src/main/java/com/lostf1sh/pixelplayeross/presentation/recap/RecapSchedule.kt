@@ -38,25 +38,19 @@ internal object RecapSchedule {
      * counts as the whole year, so the seasonal recap is not labelled "so far".
      */
     fun isSoFar(year: Int, today: LocalDate): Boolean =
-        year == today.year && today.month != Month.DECEMBER
+        year == today.year
 
     /** Whether [year] has enough listening in [totals] for a recap. */
     fun hasEnoughListening(year: Int, totals: List<RecapYearTotal>): Boolean =
         (totals.firstOrNull { it.year == year }?.listenedMs ?: 0L) >= MIN_RECAP_LISTENING_MS
 
-    /**
-     * Recaps the Stats screen offers on [today], most relevant first. Only the running and the
-     * previous year qualify: history is kept for two years, so anything older is partial.
-     * The year that just ended leads until December, when the running year takes over.
-     */
+    /** All years with recorded listening, including the current year. */
     fun statsEntries(today: LocalDate, totals: List<RecapYearTotal>): List<RecapEntry> {
-        val order = if (today.month == Month.DECEMBER) {
-            listOf(today.year, today.year - 1)
-        } else {
-            listOf(today.year - 1, today.year)
-        }
-        return order
-            .filter { hasEnoughListening(it, totals) }
+        return totals
+            .filter { it.listenedMs > 0L }
+            .map { it.year }
+            .distinct()
+            .sortedDescending()
             .map { RecapEntry(year = it, isSoFar = isSoFar(it, today)) }
     }
 }
