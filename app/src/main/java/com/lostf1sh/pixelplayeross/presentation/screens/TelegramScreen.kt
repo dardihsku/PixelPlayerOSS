@@ -79,7 +79,6 @@ fun TelegramScreen() {
     var messageFilter by rememberSaveable { mutableStateOf("Messages") }
     var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val listState = rememberLazyListState()
-    val latestMessages by rememberUpdatedState(messages)
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val chatId = activeChatId
         if (uri != null && chatId != null) TelegramClientManager.sendAudio(context, chatId, uri)
@@ -98,8 +97,9 @@ fun TelegramScreen() {
     }
     LaunchedEffect(activeChatId, messageFilter) {
         if (activeChatId != null) {
-            snapshotFlow { messagesLoading }.first { isLoading -> !isLoading }
-            val newestMessageIndex = latestMessages.lastIndex
+            snapshotFlow { messagesLoading to messages.size }
+                .first { (isLoading, messageCount) -> !isLoading && messageCount > 0 }
+            val newestMessageIndex = messages.lastIndex
             if (newestMessageIndex >= 0) listState.scrollToItem(newestMessageIndex)
         }
     }
