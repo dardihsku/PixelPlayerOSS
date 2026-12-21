@@ -22,13 +22,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
+import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerBottomSpacer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 // Telegram's official web client handles sign-in and its own chat interface.
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun TelegramWebScreen() {
+fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
     val context = LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -43,8 +46,13 @@ fun TelegramWebScreen() {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
 
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val playerClearance = if (reserveMiniPlayerSpace && !keyboardVisible) {
+        MiniPlayerHeight + MiniPlayerBottomSpacer
+    } else 0.dp
+
     BackHandler(enabled = canGoBack) { browser?.goBack() }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().imePadding().padding(bottom = playerClearance)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
