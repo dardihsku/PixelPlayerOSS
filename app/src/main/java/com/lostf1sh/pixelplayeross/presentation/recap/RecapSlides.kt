@@ -251,7 +251,7 @@ private fun MinutesSlide(
         )
         RecapSlideColumn(contentPadding = contentPadding, scrollState = scrollState) {
             RecapKicker(
-                text = stringResource(R.string.recap_minutes_kicker, slide.year),
+                text = slide.periodLabel ?: stringResource(R.string.recap_minutes_kicker, slide.year),
                 color = palette.content,
                 modifier = Modifier.recapReveal(reveal, order = 0)
             )
