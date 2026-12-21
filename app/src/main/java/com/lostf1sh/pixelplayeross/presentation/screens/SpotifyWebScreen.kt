@@ -37,10 +37,8 @@ fun SpotifyWebScreen() {
             TextButton(onClick = { browser?.goBack() }, enabled = canGoBack) { Text("Back") }
             Text("Spotify", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.spotify.com/login")))
-                }
-            }) { Text("Login in browser") }
+                browser?.loadUrl("https://accounts.spotify.com/login")
+            }) { Text("Log in") }
             TextButton(onClick = {
                 val url = pageUrl
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spotify link", url))
@@ -67,11 +65,6 @@ fun SpotifyWebScreen() {
                             val uri = request.url
                             val host = uri.host?.lowercase().orEmpty()
                             val allowed = uri.scheme == "https" && (host == "spotify.com" || host.endsWith(".spotify.com"))
-                            // Open Spotify authentication in the browser if it cannot run in WebView.
-                            if (request.isForMainFrame && uri.scheme == "https" && host == "accounts.spotify.com") {
-                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                                return true
-                            }
                             if (allowed) return false
                             if (uri.scheme == "https" && request.isForMainFrame) {
                                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
