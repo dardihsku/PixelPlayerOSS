@@ -42,6 +42,18 @@ class RecapViewModel @Inject constructor(
 ) : ViewModel() {
 
     val year: Int = savedStateHandle.get<Int>(YEAR_ARG) ?: LocalDate.now().year
+    private val period = run {
+        val date = runCatching { LocalDate.parse(savedStateHandle.get<String>("date")) }.getOrNull() ?: LocalDate.of(year, 1, 1)
+        val type = runCatching { com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.valueOf(savedStateHandle.get<String>("period") ?: "YEAR") }.getOrDefault(com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR)
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriod(type, date)
+    }
+    private val periodLabel: String? = when (period.type) {
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR -> null
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.ALL_TIME -> "All time"
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.MONTH -> period.date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.DAY -> period.date.toString()
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.WEEK -> "${period.startDate} – ${period.endDateInclusive}"
+    }
 
     private val _uiState = MutableStateFlow<RecapUiState>(RecapUiState.Loading)
     val uiState: StateFlow<RecapUiState> = _uiState.asStateFlow()
@@ -70,7 +82,7 @@ class RecapViewModel @Inject constructor(
      */
     private suspend fun load() {
         val songs = withContext(dispatchers.io) { musicRepository.getAllSongsOnce() }
-        val recap = playbackStatsRepository.loadRecap(year, songs)
+        val recap = playbackStatsRepository.loadPeriodRecap(period, songs)
         if (recap == null || recap.summary.totalDurationMs < RecapSchedule.MIN_RECAP_LISTENING_MS) {
             _uiState.value = RecapUiState.NotEnoughData(year)
             return
@@ -80,8 +92,7 @@ class RecapViewModel @Inject constructor(
         topSongsQueue = recap.summary.songs.mapNotNull { songsById[it.songId] }
 
         // The recap ends today while the year is still running.
-        val lastDay = LocalDate.ofYearDay(year, recap.daysInRange)
-        val isSoFar = RecapSchedule.isSoFar(year, lastDay)
+        val isSoFar = !recap.isYearComplete
         val covers = recap.summary.topArtists
             .mapNotNull { artist -> recap.mostPlayedCoverOf(artist.artist, songsById)?.let { artist.artist to it } }
             .toMap()
@@ -121,10 +132,11 @@ class RecapViewModel @Inject constructor(
                 recap = recap,
                 isSoFar = isSoFar,
                 artistImages = artistImages,
-                canPlayTopSongs = topSongsQueue.isNotEmpty()
+                canPlayTopSongs = topSongsQueue.isNotEmpty(),
+                periodLabel = periodLabel
             )
         }
-        return RecapUiModel(year = year, isSoFar = isSoFar, slides = slides.toImmutableList())
+        return RecapUiModel(year = year, isSoFar = isSoFar, slides = slides.toImmutableList(), periodLabel = periodLabel)
     }
 
     companion object {
