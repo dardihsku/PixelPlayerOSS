@@ -206,7 +206,7 @@ private fun RecapSummaryCard(slide: RecapSlide.Summary, palette: RecapPalette) {
             )
         }
         RecapHeadline(
-            text = stringResource(
+            text = slide.periodLabel ?: stringResource(
                 if (slide.isSoFar) R.string.recap_summary_title_so_far else R.string.recap_summary_title,
                 slide.year
             ),
