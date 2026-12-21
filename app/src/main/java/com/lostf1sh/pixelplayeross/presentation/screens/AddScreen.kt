@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Surface
@@ -32,7 +31,6 @@ import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 @Composable
 fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
-    var nativeTelegram by rememberSaveable { mutableStateOf(true) }
     val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
         Surface(
@@ -103,10 +101,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
             ) {
                 Box(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
                     Column(Modifier.fillMaxSize()) {
-                        TextButton(onClick = { nativeTelegram = !nativeTelegram }) {
-                            Text(if (nativeTelegram) "Open Telegram Web (separate login)" else "Music downloads (separate client)")
-                        }
-                        if (nativeTelegram) TelegramScreen() else TelegramWebScreen()
+                        TelegramWebScreen()
                     }
                 }
             }
