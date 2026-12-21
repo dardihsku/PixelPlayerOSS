@@ -183,7 +183,12 @@ fun AppNavigation(
             }
             composable(Screen.Add.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    AddScreen(paddingValues = paddingValues)
+                    val hasCurrentSong by remember(playerViewModel) {
+                        playerViewModel.stablePlayerState
+                            .map { it.currentSong?.id != null }
+                            .distinctUntilChanged()
+                    }.collectAsStateWithLifecycle(initialValue = false)
+                    AddScreen(paddingValues = paddingValues, reserveMiniPlayerSpace = hasCurrentSong)
                 }
             }
             composable(
