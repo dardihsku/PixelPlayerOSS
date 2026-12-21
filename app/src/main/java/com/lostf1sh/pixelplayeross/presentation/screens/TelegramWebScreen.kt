@@ -149,6 +149,11 @@ fun TelegramWebScreen() {
             onRelease = { view ->
                 CookieManager.getInstance().flush()
                 browser = null
+                if (TelegramWebDownloadCoordinator.isBatchActive()) {
+                    view.webViewClient = WebViewClient()
+                    view.webChromeClient = WebChromeClient()
+                    view.setDownloadListener(null)
+                }
                 TelegramWebDownloadCoordinator.retainReleasedWebView(view)
             }
         )

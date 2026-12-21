@@ -326,9 +326,10 @@ internal object TelegramWebDownloadCoordinator {
 
 internal class TelegramWebDownloadBridge(
     context: Context,
-    private val requestNotificationPermission: () -> Unit
+    requestNotificationPermission: () -> Unit
 ) {
     private val appContext = context.applicationContext
+    private var requestNotificationPermission: (() -> Unit)? = requestNotificationPermission
 
     @JavascriptInterface
     fun beginBatch(batchId: String, total: Int): String {
@@ -336,12 +337,16 @@ internal class TelegramWebDownloadBridge(
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            Handler(Looper.getMainLooper()).post(requestNotificationPermission)
+            requestNotificationPermission?.let { request ->
+                Handler(Looper.getMainLooper()).post(request)
+            }
             return "notification_permission"
         }
         val notificationManager = appContext.getSystemService(NotificationManager::class.java)
         if (!notificationManager.areNotificationsEnabled()) return "notifications_disabled"
-        return if (TelegramWebDownloadCoordinator.beginBatch(appContext, batchId, total)) "started" else "error"
+        val started = TelegramWebDownloadCoordinator.beginBatch(appContext, batchId, total)
+        if (started) requestNotificationPermission = null
+        return if (started) "started" else "error"
     }
 
     @JavascriptInterface
