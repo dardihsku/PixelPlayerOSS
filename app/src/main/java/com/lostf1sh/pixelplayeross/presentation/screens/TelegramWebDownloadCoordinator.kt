@@ -38,7 +38,7 @@ internal data class TelegramWebDownloadProgress(
 
 internal object TelegramWebDownloadCoordinator {
     private const val PREFERENCES = "telegram_web_downloads"
-    private const val MUSIC_PATH = "${Environment.DIRECTORY_MUSIC}/PixelPlayer/Telegram"
+    private val MUSIC_PATH = "${Environment.DIRECTORY_MUSIC}/PixelPlayer/Telegram"
     private const val MAX_CHUNK_BASE64_LENGTH = 360_000
     private val lock = Any()
     private val activeFiles = linkedMapOf<String, ActiveFile>()
