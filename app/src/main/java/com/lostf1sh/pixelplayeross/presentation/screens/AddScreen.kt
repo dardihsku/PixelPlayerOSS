@@ -30,7 +30,7 @@ import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
 @Composable
 fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
-    var showTelegram by rememberSaveable { mutableStateOf(true) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
     val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
         Surface(
@@ -58,7 +58,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                     )
                 )
                 PrimaryScrollableTabRow(
-                    selectedTabIndex = 0,
+                    selectedTabIndex = selectedTab,
                     containerColor = Color.Transparent,
                     edgePadding = 12.dp,
                     indicator = {},
@@ -67,8 +67,8 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                     TabAnimation(
                         index = 0,
                         title = "telegram",
-                        selectedIndex = 0,
-                        onClick = { showTelegram = true }
+                        selectedIndex = selectedTab,
+                        onClick = { selectedTab = 0 }
                     ) {
                         Text(
                             "TELEGRAM",
@@ -76,10 +76,13 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    TabAnimation(index = 1, title = "spotify", selectedIndex = selectedTab, onClick = { selectedTab = 1 }) {
+                        Text("SPOTIFY", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
-        if (showTelegram) {
+        if (selectedTab == 0) {
             // Header color behind the Surface so the rounded corners are visible.
             Box(modifier = Modifier.weight(1f).fillMaxWidth().background(headerContainerColor)) {
             Surface(
@@ -100,6 +103,17 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                     TelegramScreen()
                 }
             }
+            }
+        } else {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().background(headerContainerColor)) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
+                    shape = AbsoluteSmoothCornerShape(
+                        cornerRadiusTL = 34.dp, smoothnessAsPercentTL = 60,
+                        cornerRadiusTR = 34.dp, smoothnessAsPercentTR = 60,
+                        cornerRadiusBL = 0.dp, smoothnessAsPercentBL = 60,
+                        cornerRadiusBR = 0.dp, smoothnessAsPercentBR = 60
+                    )
+                ) { SpotifyWebScreen() }
             }
         }
     }
