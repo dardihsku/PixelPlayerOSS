@@ -1,7 +1,12 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
+import android.os.Environment
+import android.webkit.URLUtil
+import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -51,6 +56,31 @@ fun TelegramWebScreen() {
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     CookieManager.getInstance().setAcceptCookie(true)
+                    setDownloadListener { url, userAgent, disposition, mimeType, _ ->
+                        // Download only direct HTTPS files from Telegram Web. Blob URLs
+                        // cannot be handled by Android's DownloadManager.
+                        val uri = android.net.Uri.parse(url)
+                        if (uri.scheme == "https" && uri.host == "web.telegram.org") {
+                            runCatching {
+                                val name = URLUtil.guessFileName(url, disposition, mimeType)
+                                val request = DownloadManager.Request(uri)
+                                    .setTitle(name)
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, name)
+                                CookieManager.getInstance().getCookie(url)?.let {
+                                    request.addRequestHeader("Cookie", it)
+                                }
+                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                manager.enqueue(request)
+                                Toast.makeText(context, "Download queued", Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                Toast.makeText(context, "Could not start download", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "This download link is not supported", Toast.LENGTH_LONG).show()
+                        }
+                    }
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
