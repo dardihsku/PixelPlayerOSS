@@ -379,7 +379,11 @@ fun AppNavigation(
             }
             composable(
                 route = Screen.Recap.route,
-                arguments = listOf(navArgument(RecapViewModel.YEAR_ARG) { type = NavType.IntType }),
+                arguments = listOf(
+ navArgument(RecapViewModel.YEAR_ARG) { type = NavType.IntType },
+ navArgument("period") { type = NavType.StringType; nullable = true; defaultValue = null },
+ navArgument("date") { type = NavType.StringType; nullable = true; defaultValue = null }
+ ),
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
