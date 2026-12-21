@@ -520,20 +520,31 @@ class PlaybackStatsRepository @Inject constructor(
         allEvents: List<PlaybackEvent>,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): ListeningRecap? {
-        val bounds = recapYearBounds(year, zoneId, nowMillis) ?: return null
+        return buildPeriodRecapFromEvents(RecapPeriod(RecapPeriodType.YEAR, LocalDate.of(year, 1, 1)), songs, nowMillis, allEvents, zoneId)
+    }
+
+    suspend fun loadPeriodRecap(period: RecapPeriod, songs: List<Song>, nowMillis: Long = System.currentTimeMillis()): ListeningRecap? {
+        val events = withContext(Dispatchers.IO) { readEvents() }
+        return withContext(Dispatchers.Default) { buildPeriodRecapFromEvents(period, songs, nowMillis, events, ZoneId.systemDefault()) }
+    }
+
+    internal fun buildPeriodRecapFromEvents(period: RecapPeriod, songs: List<Song>, nowMillis: Long, allEvents: List<PlaybackEvent>, zoneId: ZoneId): ListeningRecap? {
+        val bounds = period.bounds(nowMillis, zoneId) ?: return null
+        val year = period.date.year
         // With "now" at the recap's end, the year range is exactly this calendar year,
         // twelve month buckets included.
         val summary = buildSummaryFromEvents(
             range = StatsTimeRange.YEAR,
             songs = songs,
-            nowMillis = bounds.endMillis,
+            nowMillis = bounds.second,
+            periodBounds = bounds,
             allEvents = allEvents,
             zoneId = zoneId,
             rankingLimit = RECAP_RANKING_LIMIT
         )
 
         val songMap = songs.associateBy { it.id }
-        val segmentsBySong = clipEvents(allEvents, lowerBound = bounds.startMillis, upperBound = bounds.endMillis)
+        val segmentsBySong = clipEvents(allEvents, lowerBound = bounds.first, upperBound = bounds.second)
             .groupBy { it.songId }
             .mapValues { (_, eventsForSong) -> mergeSongEvents(eventsForSong) }
         val spans = mergeSpans(segmentsBySong.values.flatten().map { PlaybackSpan(it.startMillis, it.endMillis) })
@@ -588,9 +599,9 @@ class PlaybackStatsRepository @Inject constructor(
 
         return ListeningRecap(
             year = year,
-            isYearComplete = bounds.isYearComplete,
+            isYearComplete = !period.isOngoing(Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()),
             summary = summary,
-            daysInRange = bounds.daysInRange,
+            daysInRange = if (bounds.first == null) 1 else java.time.temporal.ChronoUnit.DAYS.between(period.startDate!!, Instant.ofEpochMilli(bounds.second - 1).atZone(zoneId).toLocalDate()).toInt() + 1,
             uniqueArtists = uniqueArtists,
             uniqueAlbums = uniqueAlbums,
             monthlyDurationsMs = summary.timeline.map { it.totalDurationMs },
