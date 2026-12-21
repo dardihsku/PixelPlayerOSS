@@ -68,6 +68,11 @@ fun SpotifyWebScreen() {
                             }
                             return true
                         }
+                        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                            super.doUpdateVisitedHistory(view, url, isReload)
+                            if (url != null && Uri.parse(url).host == "open.spotify.com") pageUrl = url
+                            canGoBack = view.canGoBack()
+                        }
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
                             if (url != null && Uri.parse(url).host == "open.spotify.com") pageUrl = url
