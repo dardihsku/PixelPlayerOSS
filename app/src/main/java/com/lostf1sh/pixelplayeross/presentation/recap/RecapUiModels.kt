@@ -29,7 +29,8 @@ sealed interface RecapUiState {
 data class RecapUiModel(
     val year: Int,
     val isSoFar: Boolean,
-    val slides: ImmutableList<RecapSlide>
+    val slides: ImmutableList<RecapSlide>,
+    val periodLabel: String? = null
 )
 
 @Immutable
@@ -73,7 +74,7 @@ data class RecapGenreItem(
 sealed interface RecapSlide {
     val key: String
 
-    data class Intro(val year: Int, val isSoFar: Boolean) : RecapSlide {
+    data class Intro(val year: Int, val isSoFar: Boolean, val periodLabel: String? = null) : RecapSlide {
         override val key: String get() = "intro"
     }
 
@@ -151,7 +152,8 @@ sealed interface RecapSlide {
         val topGenre: String?,
         val topAlbum: RecapAlbumItem?,
         val personality: ListeningPersonality,
-        val canPlayTopSongs: Boolean
+        val canPlayTopSongs: Boolean,
+        val periodLabel: String? = null
     ) : RecapSlide {
         override val key: String get() = "summary"
     }
@@ -169,7 +171,8 @@ internal fun buildRecapSlides(
     recap: ListeningRecap,
     isSoFar: Boolean,
     artistImages: Map<String, String>,
-    canPlayTopSongs: Boolean
+    canPlayTopSongs: Boolean,
+    periodLabel: String? = null
 ): List<RecapSlide> {
     val summary = recap.summary
     val totalMs = summary.totalDurationMs
@@ -217,7 +220,7 @@ internal fun buildRecapSlides(
         .map { it.toRecapItem() }
 
     return buildList {
-        add(RecapSlide.Intro(year = recap.year, isSoFar = isSoFar))
+        add(RecapSlide.Intro(year = recap.year, isSoFar = isSoFar, periodLabel = periodLabel))
         add(
             RecapSlide.Minutes(
                 year = recap.year,
@@ -227,7 +230,7 @@ internal fun buildRecapSlides(
                 averageDailyMs = summary.averageDailyDurationMs
             )
         )
-        peakIndex(recap.monthlyDurationsMs)?.let { peak ->
+        peakIndex(recap.monthlyDurationsMs)?.takeIf { periodLabel == null }?.let { peak ->
             add(RecapSlide.Months(monthlyMs = recap.monthlyDurationsMs.toImmutableList(), peakMonthIndex = peak))
         }
         if (recap.hourlyDurationsMs.any { it > 0L }) {
@@ -280,7 +283,8 @@ internal fun buildRecapSlides(
                 topGenre = genres.firstOrNull()?.name,
                 topAlbum = albums.firstOrNull(),
                 personality = recap.personality,
-                canPlayTopSongs = canPlayTopSongs
+                canPlayTopSongs = canPlayTopSongs,
+                periodLabel = periodLabel
             )
         )
     }
