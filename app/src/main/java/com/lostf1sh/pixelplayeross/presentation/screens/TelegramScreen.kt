@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +79,7 @@ fun TelegramScreen() {
     var messageFilter by rememberSaveable { mutableStateOf("Messages") }
     var selectedMessageIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val listState = rememberLazyListState()
+    val latestMessages by rememberUpdatedState(messages)
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val chatId = activeChatId
         if (uri != null && chatId != null) TelegramClientManager.sendAudio(context, chatId, uri)
@@ -92,6 +94,13 @@ fun TelegramScreen() {
     LaunchedEffect(activeChatId, messageFilter) {
         snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }.collect { position ->
             if (position.first && position.second <= 2) TelegramClientManager.loadMoreMessages()
+        }
+    }
+    LaunchedEffect(activeChatId, messageFilter) {
+        if (activeChatId != null) {
+            snapshotFlow { messagesLoading }.first { isLoading -> !isLoading }
+            val newestMessageIndex = latestMessages.lastIndex
+            if (newestMessageIndex >= 0) listState.scrollToItem(newestMessageIndex)
         }
     }
     LaunchedEffect(messagesError) {
