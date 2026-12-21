@@ -25,7 +25,7 @@
     <string name="recap_intro_kicker">PixelPlayerOSS Recap</string>
     <string name="recap_intro_title">Your year in music</string>
     <string name="recap_intro_title_so_far">Your year so far</string>
-    <string name="recap_intro_subtitle">A look back at the songs, artists and moments that soundtracked your year.</string>
+    <string name="recap_intro_subtitle">A look back at the songs, artists and moments that soundtracked your %1$s.</string>
     <string name="recap_tap_hint">Tap to continue</string>
 
     <!-- Listening time -->
@@ -125,4 +125,9 @@
     <string name="recap_intro_title_week">Your week in music</string>
     <string name="recap_intro_title_month">Your month in music</string>
     <string name="recap_intro_title_life">Your life in music</string>
+    <string name="recap_period_day">day</string>
+    <string name="recap_period_week">week</string>
+    <string name="recap_period_month">month</string>
+    <string name="recap_period_year">year</string>
+    <string name="recap_period_life">life</string>
 </resources>
