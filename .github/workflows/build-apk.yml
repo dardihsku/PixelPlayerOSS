@@ -2,7 +2,7 @@ name: Build APKs (fork)
 
 on:
   push:
-    branches: [main, telegram-integration]
+    branches: [main, telegram-integration, telegram-webview]
     paths-ignore:
       - '**.md'
   workflow_dispatch:
