@@ -147,7 +147,7 @@ fun RecapScreen(
         }
 
         is RecapUiState.NotEnoughData -> RecapStatusPage(onClose = onClose) {
-            RecapNotEnoughData(year = state.year, onClose = onClose)
+            RecapNotEnoughData(year = state.year, periodLabel = state.periodLabel, onClose = onClose)
         }
 
         is RecapUiState.Ready -> {
@@ -476,7 +476,7 @@ private fun RecapStatusPage(onClose: () -> Unit, content: @Composable () -> Unit
 }
 
 @Composable
-private fun RecapNotEnoughData(year: Int, onClose: () -> Unit) {
+private fun RecapNotEnoughData(year: Int, periodLabel: String?, onClose: () -> Unit) {
     Column(
         modifier = Modifier.padding(horizontal = RecapGutter),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -504,7 +504,7 @@ private fun RecapNotEnoughData(year: Int, onClose: () -> Unit) {
             textAlign = TextAlign.Center
         )
         Text(
-            text = stringResource(R.string.recap_not_enough_subtitle, year),
+            text = periodLabel ?: stringResource(R.string.recap_not_enough_subtitle, year),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
