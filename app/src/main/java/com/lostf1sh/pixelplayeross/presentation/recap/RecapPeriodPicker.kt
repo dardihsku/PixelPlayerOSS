@@ -1,6 +1,8 @@
 package com.lostf1sh.pixelplayeross.presentation.recap
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -46,6 +48,7 @@ fun RecapPeriodPicker(
         title = { Text("Listening recap") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 RecapPeriodType.values().forEach { option ->
                     FilterChip(
                         selected = type == option,
@@ -58,6 +61,7 @@ fun RecapPeriodPicker(
                             RecapPeriodType.DAY -> "Day"
                         }) }
                     )
+                }
                 }
                 if (type != RecapPeriodType.ALL_TIME) {
                     Row {
