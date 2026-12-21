@@ -170,11 +170,11 @@ private fun IntroSlide(
         ) {
             RecapMorphBlob(color = palette.accent, active = isActive, modifier = Modifier.fillMaxSize())
             RecapHeadline(
-                text = slide.periodLabel ?: String.format(LocalConfiguration.current.locales[0], "%d", slide.year),
+                text = slide.bubbleLabel ?: slide.periodLabel ?: String.format(LocalConfiguration.current.locales[0], "%d", slide.year),
                 color = palette.onAccent,
-                maxFontSize = 104.sp,
-                minFontSize = 48.sp,
-                maxLines = 1,
+                maxFontSize = if (slide.bubbleLabel != null) 52.sp else 104.sp,
+                minFontSize = if (slide.bubbleLabel != null) 20.sp else 36.sp,
+                maxLines = if (slide.bubbleLabel != null) 3 else 1,
                 weight = 950,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 36.dp)
@@ -183,7 +183,13 @@ private fun IntroSlide(
         Spacer(Modifier.height(28.dp))
         RecapHeadline(
             text = stringResource(
-                if (slide.isSoFar) R.string.recap_intro_title_so_far else R.string.recap_intro_title
+                when (slide.periodType) {
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.DAY -> R.string.recap_intro_title_day
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.WEEK -> R.string.recap_intro_title_week
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.MONTH -> R.string.recap_intro_title_month
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.ALL_TIME -> R.string.recap_intro_title_life
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR -> if (slide.isSoFar) R.string.recap_intro_title_so_far else R.string.recap_intro_title
+                }
             ),
             color = palette.content,
             textAlign = TextAlign.Center,
