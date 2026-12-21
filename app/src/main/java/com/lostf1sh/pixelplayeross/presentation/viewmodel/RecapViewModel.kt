@@ -133,7 +133,14 @@ class RecapViewModel @Inject constructor(
                 isSoFar = isSoFar,
                 artistImages = artistImages,
                 canPlayTopSongs = topSongsQueue.isNotEmpty(),
-                periodLabel = periodLabel
+                periodLabel = periodLabel,
+                periodType = period.type,
+                bubbleLabel = when (period.type) {
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.DAY -> period.date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d\nyyyy", Locale.getDefault()))
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.WEEK -> "${period.startDate!!.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()))}\n– ${period.endDateInclusive!!.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()))}\n${period.endDateInclusive!!.year}"
+                    com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.MONTH -> period.date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM\nyyyy", Locale.getDefault()))
+                    else -> null
+                }
             )
         }
         return RecapUiModel(year = year, isSoFar = isSoFar, slides = slides.toImmutableList(), periodLabel = periodLabel)
