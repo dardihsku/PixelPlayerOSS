@@ -53,8 +53,15 @@
                 }
 
                 batchId = 'telegram_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-                if (!bridge.beginBatch(batchId, songs.length)) {
-                    throw new Error('Could not start Telegram downloads. Check notification and storage access.');
+                const batchResult = bridge.beginBatch(batchId, songs.length);
+                if (batchResult !== 'started') {
+                    if (batchResult === 'notification_permission') {
+                        throw new Error('Allow notifications for PixelPlayer, then tap Download again.');
+                    }
+                    if (batchResult === 'notifications_disabled') {
+                        throw new Error('Enable PixelPlayer notifications in Android settings, then try again.');
+                    }
+                    throw new Error('Could not start Telegram downloads. Please retry.');
                 }
                 batchStarted = true;
 

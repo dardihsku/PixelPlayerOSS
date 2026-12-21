@@ -40,7 +40,7 @@ function createHarness({messages, downloadImpl, bridgeOverrides = {}, includeGlo
   const bridge = {
     beginBatch(batchId, total) {
       calls.batch = {batchId, total};
-      return true;
+      return 'started';
     },
     beginFile(documentId, fileName, mimeType, size) {
       calls.documents.push({documentId, fileName, mimeType, size});
@@ -159,4 +159,25 @@ test('missing Telegram internals are shown to the user rather than silently igno
 
   assert.match(button().textContent, /Telegram download support is unavailable/);
   assert.equal(calls.batch, null);
+});
+
+test('notification permission failures are made explicit before starting downloads', async () => {
+  const {button, calls} = createHarness({
+    messages: [message(audioDocument(41, 'first-song'))],
+    downloadImpl: () => {
+      throw new Error('download should not start');
+    },
+    bridgeOverrides: {
+      beginBatch(batchId, total) {
+        calls.batch = {batchId, total};
+        return 'notification_permission';
+      }
+    }
+  });
+
+  await button().listeners.click();
+
+  assert.match(button().textContent, /Allow notifications for PixelPlayer/);
+  assert.equal(calls.documents.length, 0);
+  assert.equal(calls.finishedBatch, undefined);
 });

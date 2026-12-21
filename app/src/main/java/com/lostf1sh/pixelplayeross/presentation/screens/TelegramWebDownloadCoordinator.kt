@@ -1,14 +1,21 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import timber.log.Timber
@@ -317,12 +324,25 @@ internal object TelegramWebDownloadCoordinator {
     private const val MAX_CHUNK_BYTES = 256 * 1024
 }
 
-internal class TelegramWebDownloadBridge(context: Context) {
+internal class TelegramWebDownloadBridge(
+    context: Context,
+    private val requestNotificationPermission: () -> Unit
+) {
     private val appContext = context.applicationContext
 
     @JavascriptInterface
-    fun beginBatch(batchId: String, total: Int): Boolean =
-        TelegramWebDownloadCoordinator.beginBatch(appContext, batchId, total)
+    fun beginBatch(batchId: String, total: Int): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Handler(Looper.getMainLooper()).post(requestNotificationPermission)
+            return "notification_permission"
+        }
+        val notificationManager = appContext.getSystemService(NotificationManager::class.java)
+        if (!notificationManager.areNotificationsEnabled()) return "notifications_disabled"
+        return if (TelegramWebDownloadCoordinator.beginBatch(appContext, batchId, total)) "started" else "error"
+    }
 
     @JavascriptInterface
     fun beginFile(documentId: String, fileName: String, mimeType: String, size: Long): String =

@@ -1,8 +1,10 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
 import android.annotation.SuppressLint
+import android.Manifest
 import android.app.DownloadManager
 import android.content.Intent
+import android.os.Build
 import android.os.Environment
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -12,6 +14,8 @@ import android.webkit.WebViewClient
 import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +30,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 fun TelegramWebScreen() {
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
     val downloadScript = remember(context) {
         context.applicationContext.assets.open("telegram_selection_download.js")
             .bufferedReader()
@@ -63,7 +70,9 @@ fun TelegramWebScreen() {
                     CookieManager.getInstance().setAcceptCookie(true)
                     removeJavascriptInterface("PixelPlayerTelegramDownloads")
                     addJavascriptInterface(
-                        TelegramWebDownloadBridge(ctx.applicationContext),
+                        TelegramWebDownloadBridge(ctx.applicationContext) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
                         "PixelPlayerTelegramDownloads"
                     )
                     setDownloadListener { url, userAgent, disposition, mimeType, _ ->
