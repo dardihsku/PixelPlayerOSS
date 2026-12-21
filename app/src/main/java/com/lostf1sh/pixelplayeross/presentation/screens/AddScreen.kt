@@ -80,8 +80,10 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
             }
         }
         if (showTelegram) {
+            // Header color behind the Surface so the rounded corners are visible.
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().background(headerContainerColor)) {
             Surface(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.surface,
                 shape = AbsoluteSmoothCornerShape(
                     cornerRadiusTL = 34.dp,
@@ -97,6 +99,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                 Box(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
                     TelegramScreen()
                 }
+            }
             }
         }
     }
