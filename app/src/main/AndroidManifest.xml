@@ -133,6 +133,11 @@
         </service>
 
         <service
+            android:name=".presentation.screens.TelegramWebDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />

@@ -1,0 +1,372 @@
+package com.lostf1sh.pixelplayeross.presentation.screens
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import timber.log.Timber
+
+internal data class TelegramWebDownloadProgress(
+    val batchId: String = "",
+    val total: Int = 0,
+    val completed: Int = 0,
+    val failed: Int = 0,
+    val skipped: Int = 0,
+    val currentName: String = "",
+    val currentBytes: Long = 0,
+    val currentTotalBytes: Long = 0,
+    val finished: Boolean = true,
+    val error: String = ""
+)
+
+internal object TelegramWebDownloadCoordinator {
+    private const val PREFERENCES = "telegram_web_downloads"
+    private const val MUSIC_PATH = "${Environment.DIRECTORY_MUSIC}/PixelPlayer/Telegram"
+    private const val MAX_CHUNK_BASE64_LENGTH = 360_000
+    private val lock = Any()
+    private val activeFiles = linkedMapOf<String, ActiveFile>()
+    private val mutableProgress = MutableStateFlow(TelegramWebDownloadProgress())
+    val progress: StateFlow<TelegramWebDownloadProgress> = mutableProgress
+    private var retainedWebView: WebView? = null
+
+    private data class ActiveFile(
+        val documentId: String,
+        val displayName: String,
+        val uri: Uri,
+        val contentResolver: ContentResolver,
+        val output: java.io.OutputStream,
+        val expectedBytes: Long,
+        var receivedBytes: Long = 0,
+        var lastChunkIndex: Int = -1
+    )
+
+    fun beginBatch(context: Context, batchId: String, total: Int): Boolean {
+        if (!batchId.matches(Regex("[A-Za-z0-9_-]{1,80}")) || total !in 1..500) return false
+        synchronized(lock) {
+            if (!mutableProgress.value.finished) return false
+            mutableProgress.value = TelegramWebDownloadProgress(
+                batchId = batchId,
+                total = total,
+                finished = false
+            )
+            return try {
+                TelegramWebDownloadService.start(context.applicationContext)
+                true
+            } catch (error: Exception) {
+                mutableProgress.value = mutableProgress.value.copy(
+                    failed = total,
+                    finished = true,
+                    error = error.message ?: "Could not start background downloads"
+                )
+                false
+            }
+        }
+    }
+
+    fun beginFile(
+        context: Context,
+        documentId: String,
+        requestedName: String,
+        requestedMimeType: String,
+        expectedBytes: Long
+    ): String {
+        synchronized(lock) {
+            val current = mutableProgress.value
+            if (current.finished || current.batchId.isBlank()) return "error"
+            if (!documentId.matches(Regex("[0-9]{1,32}")) ||
+                expectedBytes < 0 || expectedBytes > MAX_AUDIO_BYTES
+            ) {
+                failOne(current, "Telegram returned invalid audio metadata.")
+                return "error"
+            }
+            if (activeFiles.containsKey(documentId)) return "duplicate"
+            val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            if (preferences.getBoolean(documentId, false)) {
+                mutableProgress.value = current.copy(skipped = current.skipped + 1)
+                return "duplicate"
+            }
+            val displayName = sanitizeTelegramAudioName(requestedName.take(1024), requestedMimeType)
+            val mimeType = requestedMimeType.takeIf {
+                it.matches(Regex("audio/[A-Za-z0-9.+-]{1,32}"))
+            } ?: "audio/mpeg"
+            val uri = try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+                    put(MediaStore.Audio.Media.TITLE, displayName.substringBeforeLast('.', displayName))
+                    put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, MUSIC_PATH)
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+                context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Android could not create the Music folder entry.")
+            } catch (error: Exception) {
+                failOne(current, "Could not create ${displayName}: ${error.message ?: "storage error"}")
+                Timber.e(error, "Could not create Telegram music entry")
+                return "error"
+            }
+            val output = try {
+                context.contentResolver.openOutputStream(uri, "w")
+                    ?: throw IllegalStateException("Android could not open the Music folder entry.")
+            } catch (error: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                failOne(current, "Could not write ${displayName}: ${error.message ?: "storage error"}")
+                Timber.e(error, "Could not open Telegram music entry")
+                return "error"
+            }
+            activeFiles[documentId] = ActiveFile(
+                documentId = documentId,
+                displayName = displayName,
+                uri = uri,
+                contentResolver = context.contentResolver,
+                output = output,
+                expectedBytes = expectedBytes
+            )
+            mutableProgress.value = current.copy(
+                currentName = displayName,
+                currentBytes = 0,
+                currentTotalBytes = expectedBytes
+            )
+            return "started"
+        }
+    }
+
+    fun reportWebProgress(documentId: String, downloadedBytes: Long, totalBytes: Long) {
+        synchronized(lock) {
+            val file = activeFiles[documentId] ?: return
+            val current = mutableProgress.value
+            mutableProgress.value = current.copy(
+                currentName = file.displayName,
+                currentBytes = downloadedBytes.coerceAtLeast(file.receivedBytes).coerceAtLeast(0),
+                currentTotalBytes = totalBytes.takeIf { it > 0 } ?: file.expectedBytes
+            )
+        }
+    }
+
+    fun writeChunk(documentId: String, chunkIndex: Int, base64Data: String): Boolean {
+        if (chunkIndex < 0 || base64Data.isEmpty() || base64Data.length > MAX_CHUNK_BASE64_LENGTH) return false
+        val bytes = try {
+            Base64.decode(base64Data, Base64.NO_WRAP)
+        } catch (error: IllegalArgumentException) {
+            Timber.e(error, "Invalid Telegram audio data chunk")
+            return false
+        }
+        if (bytes.isEmpty() || bytes.size > MAX_CHUNK_BYTES) return false
+        synchronized(lock) {
+            val file = activeFiles[documentId] ?: return false
+            if (chunkIndex != file.lastChunkIndex + 1) return false
+            if (file.receivedBytes + bytes.size > MAX_AUDIO_BYTES ||
+                (file.expectedBytes > 0 && file.receivedBytes + bytes.size > file.expectedBytes)
+            ) return false
+            return try {
+                file.output.write(bytes)
+                file.receivedBytes += bytes.size
+                file.lastChunkIndex = chunkIndex
+                mutableProgress.value = mutableProgress.value.copy(
+                    currentName = file.displayName,
+                    currentBytes = file.receivedBytes,
+                    currentTotalBytes = file.expectedBytes
+                )
+                true
+            } catch (error: Exception) {
+                Timber.e(error, "Could not save Telegram audio chunk")
+                abortFile(documentId, error.message ?: "Could not write downloaded audio")
+                false
+            }
+        }
+    }
+
+    fun finishFile(context: Context, documentId: String): Boolean {
+        synchronized(lock) {
+            val file = activeFiles[documentId] ?: return false
+            if (file.receivedBytes == 0L || (file.expectedBytes > 0 && file.receivedBytes != file.expectedBytes)) {
+                abortFile(documentId, "Downloaded ${file.displayName} was incomplete.")
+                return false
+            }
+            return try {
+                file.output.close()
+                val ready = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                if (context.contentResolver.update(file.uri, ready, null, null) != 1) {
+                    throw IllegalStateException("Android could not publish ${file.displayName}.")
+                }
+                context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                    .edit().putBoolean(file.documentId, true).apply()
+                activeFiles.remove(documentId)
+                val current = mutableProgress.value
+                mutableProgress.value = current.copy(
+                    completed = current.completed + 1,
+                    currentName = "",
+                    currentBytes = 0,
+                    currentTotalBytes = 0
+                )
+                true
+            } catch (error: Exception) {
+                Timber.e(error, "Could not finish Telegram audio file")
+                abortFile(documentId, error.message ?: "Could not finish downloaded audio")
+                false
+            }
+        }
+    }
+
+    fun failFile(documentId: String, reason: String) {
+        synchronized(lock) {
+            val file = activeFiles[documentId] ?: return
+            try {
+                file.output.close()
+            } catch (error: Exception) {
+                Timber.w(error, "Could not close partial Telegram audio")
+            }
+            runCatching { file.contentResolver.delete(file.uri, null, null) }
+                .onFailure { Timber.e(it, "Could not remove partial Telegram audio") }
+            activeFiles.remove(documentId)
+            failOne(mutableProgress.value, reason.take(200).ifBlank { "Telegram download failed" })
+        }
+    }
+
+    fun finishBatch(batchId: String) {
+        synchronized(lock) {
+            val current = mutableProgress.value
+            if (current.batchId != batchId || current.finished) return
+            activeFiles.keys.toList().forEach { abortFile(it, "Download ended before the file was complete.") }
+            val final = mutableProgress.value
+            mutableProgress.value = final.copy(
+                currentName = "",
+                currentBytes = 0,
+                currentTotalBytes = 0,
+                finished = true,
+                error = final.error.ifBlank {
+                    if (final.failed > 0) "${final.failed} Telegram audio download(s) failed." else ""
+                }
+            )
+        }
+        releaseRetainedWebViewIfIdle()
+    }
+
+    fun isBatchActive(): Boolean = !mutableProgress.value.finished
+
+    fun retainReleasedWebView(webView: WebView) {
+        synchronized(lock) {
+            if (!isBatchActive()) {
+                destroyWebView(webView)
+                return
+            }
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            retainedWebView?.let(::destroyWebView)
+            retainedWebView = webView
+        }
+    }
+
+    fun acquireRetainedWebView(): WebView? {
+        synchronized(lock) {
+            val webView = retainedWebView ?: return null
+            retainedWebView = null
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            return webView
+        }
+    }
+
+    private fun abortFile(documentId: String, reason: String) {
+        val file = activeFiles.remove(documentId) ?: return
+        try {
+            file.output.close()
+        } catch (error: Exception) {
+            Timber.w(error, "Could not close partial Telegram audio")
+        }
+        runCatching {
+            // A failed or partial MediaStore item must not be visible as a playable song.
+            file.contentResolver.delete(file.uri, null, null)
+        }.onFailure { Timber.e(it, "Could not remove partial Telegram audio") }
+        failOne(mutableProgress.value, reason.take(200))
+    }
+
+    private fun failOne(current: TelegramWebDownloadProgress, reason: String) {
+        mutableProgress.value = current.copy(
+            failed = current.failed + 1,
+            currentName = "",
+            currentBytes = 0,
+            currentTotalBytes = 0,
+            error = reason
+        )
+    }
+
+    private fun releaseRetainedWebViewIfIdle() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            synchronized(lock) {
+                if (!isBatchActive()) {
+                    retainedWebView?.let(::destroyWebView)
+                    retainedWebView = null
+                }
+            }
+        }
+    }
+
+    private fun destroyWebView(webView: WebView) {
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        webView.stopLoading()
+        webView.removeJavascriptInterface("PixelPlayerTelegramDownloads")
+        webView.destroy()
+    }
+
+    private const val MAX_AUDIO_BYTES = 2L * 1024 * 1024 * 1024
+    private const val MAX_CHUNK_BYTES = 256 * 1024
+}
+
+internal class TelegramWebDownloadBridge(context: Context) {
+    private val appContext = context.applicationContext
+
+    @JavascriptInterface
+    fun beginBatch(batchId: String, total: Int): Boolean =
+        TelegramWebDownloadCoordinator.beginBatch(appContext, batchId, total)
+
+    @JavascriptInterface
+    fun beginFile(documentId: String, fileName: String, mimeType: String, size: Long): String =
+        TelegramWebDownloadCoordinator.beginFile(appContext, documentId, fileName, mimeType, size)
+
+    @JavascriptInterface
+    fun progress(documentId: String, downloadedBytes: Long, totalBytes: Long) =
+        TelegramWebDownloadCoordinator.reportWebProgress(documentId, downloadedBytes, totalBytes)
+
+    @JavascriptInterface
+    fun writeChunk(documentId: String, chunkIndex: Int, base64Data: String): Boolean =
+        TelegramWebDownloadCoordinator.writeChunk(documentId, chunkIndex, base64Data)
+
+    @JavascriptInterface
+    fun finishFile(documentId: String): Boolean =
+        TelegramWebDownloadCoordinator.finishFile(appContext, documentId)
+
+    @JavascriptInterface
+    fun failFile(documentId: String, reason: String) =
+        TelegramWebDownloadCoordinator.failFile(documentId, reason)
+
+    @JavascriptInterface
+    fun finishBatch(batchId: String) =
+        TelegramWebDownloadCoordinator.finishBatch(batchId)
+}
+
+internal fun sanitizeTelegramAudioName(requestedName: String, requestedMimeType: String): String {
+    val name = requestedName
+        .take(1024)
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .replace(Regex("[\\p{Cc}/\\\\:*?\"<>|]"), "_")
+        .trim()
+        .trim('.')
+        .take(140)
+        .ifBlank { "Telegram audio" }
+    if (name.contains('.') && name.substringAfterLast('.').isNotBlank()) return name
+    val extension = when (requestedMimeType.lowercase()) {
+        "audio/mpeg", "audio/mp3" -> "mp3"
+        "audio/mp4", "audio/aac" -> "m4a"
+        "audio/ogg", "audio/opus" -> "ogg"
+        "audio/flac" -> "flac"
+        "audio/wav", "audio/x-wav" -> "wav"
+        else -> "audio"
+    }
+    return "$name.$extension"
+}

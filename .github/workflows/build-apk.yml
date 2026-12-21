@@ -20,11 +20,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Test Telegram Web download bridge
+        run: node --test app/src/test-js/telegram_selection_download.test.mjs
       - uses: android-actions/setup-android@v4
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug -Ppixelplayer.enableAbiSplits=false --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug -Ppixelplayer.enableAbiSplits=false --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: PixelPlayerOSS-debug

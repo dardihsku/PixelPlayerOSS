@@ -2,16 +2,15 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
-import android.content.Context
 import android.content.Intent
 import android.os.Environment
-import android.webkit.URLUtil
-import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.URLUtil
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -27,6 +26,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 fun TelegramWebScreen() {
     val context = LocalContext.current
+    val downloadScript = remember(context) {
+        context.applicationContext.assets.open("telegram_selection_download.js")
+            .bufferedReader()
+            .use { it.readText() }
+    }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
@@ -50,35 +54,48 @@ fun TelegramWebScreen() {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                WebView(ctx).apply {
+                val retainedWebView = TelegramWebDownloadCoordinator.acquireRetainedWebView()
+                (retainedWebView ?: WebView(ctx.applicationContext)).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     CookieManager.getInstance().setAcceptCookie(true)
+                    removeJavascriptInterface("PixelPlayerTelegramDownloads")
+                    addJavascriptInterface(
+                        TelegramWebDownloadBridge(ctx.applicationContext),
+                        "PixelPlayerTelegramDownloads"
+                    )
                     setDownloadListener { url, userAgent, disposition, mimeType, _ ->
-                        // Download only direct HTTPS files from Telegram Web. Blob URLs
-                        // cannot be handled by Android's DownloadManager.
                         val uri = android.net.Uri.parse(url)
-                        if (uri.scheme == "https" && (uri.host == "web.telegram.org" || uri.host?.endsWith(".telegram.org") == true || uri.host == "telegram.org" || uri.host?.endsWith(".telegram-cdn.org") == true || uri.host == "telegram-cdn.org")) {
-                            runCatching {
-                                val name = URLUtil.guessFileName(url, disposition, mimeType)
-                                val request = DownloadManager.Request(uri)
-                                    .setTitle(name)
-                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, name)
-                                CookieManager.getInstance().getCookie(url)?.let {
-                                    request.addRequestHeader("Cookie", it)
-                                }
-                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
-                                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                manager.enqueue(request)
-                                Toast.makeText(context, "Download queued", Toast.LENGTH_SHORT).show()
-                            }.onFailure {
-                                Toast.makeText(context, "Could not start download", Toast.LENGTH_LONG).show()
+                        val host = uri.host?.lowercase().orEmpty()
+                        val trustedTelegramHost = host == "telegram.org" ||
+                            host.endsWith(".telegram.org") ||
+                            host == "telegram-cdn.org" ||
+                            host.endsWith(".telegram-cdn.org")
+                        if (uri.scheme != "https" || !trustedTelegramHost) {
+                            Toast.makeText(context, "This download link is not supported.", Toast.LENGTH_LONG).show()
+                            return@setDownloadListener
+                        }
+                        try {
+                            val name = URLUtil.guessFileName(url, disposition, mimeType)
+                            val request = DownloadManager.Request(uri)
+                                .setTitle(name)
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, name)
+                            CookieManager.getInstance().getCookie(url)?.let {
+                                request.addRequestHeader("Cookie", it)
                             }
-                        } else {
-                            Toast.makeText(context, "This download link is not supported", Toast.LENGTH_LONG).show()
+                            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                            val manager = context.getSystemService(DownloadManager::class.java)
+                            manager.enqueue(request)
+                            Toast.makeText(context, "Download queued.", Toast.LENGTH_SHORT).show()
+                        } catch (error: Exception) {
+                            Toast.makeText(
+                                context,
+                                "Could not start download: ${error.message ?: "storage error"}",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
                     webChromeClient = WebChromeClient()
@@ -100,7 +117,9 @@ fun TelegramWebScreen() {
                             loading = false
                             canGoBack = view.canGoBack()
                             CookieManager.getInstance().flush()
-                            view.evaluateJavascript(TELEGRAM_SELECTION_DOWNLOAD_SCRIPT, null)
+                            if (url?.let(android.net.Uri::parse)?.host == "web.telegram.org") {
+                                view.evaluateJavascript(downloadScript, null)
+                            }
                         }
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
                             if (request.isForMainFrame) {
@@ -110,83 +129,19 @@ fun TelegramWebScreen() {
                         }
                     }
                     browser = this
-                    loadUrl("https://web.telegram.org/k/")
+                    if (retainedWebView == null || getUrl().isNullOrBlank()) {
+                        loadUrl("https://web.telegram.org/k/")
+                    } else {
+                        onResume()
+                        resumeTimers()
+                    }
                 }
             },
             onRelease = { view ->
                 CookieManager.getInstance().flush()
                 browser = null
-                view.stopLoading()
-                view.destroy()
+                TelegramWebDownloadCoordinator.retainReleasedWebView(view)
             }
         )
     }
 }
-
-/**
- * Adds a download action to Telegram Web K's message-selection toolbar.
- * Telegram resolves selected messages using the already authenticated WebView.
- */
-private val TELEGRAM_SELECTION_DOWNLOAD_SCRIPT = """
-(function () {
-    if (window.__pixelPlayerTelegramBatchDownloadInstalled) return;
-    window.__pixelPlayerTelegramBatchDownloadInstalled = true;
-
-    function installButton() {
-        const bars = Array.from(document.querySelectorAll('.selection-container'));
-        const bar = bars.find((node) => node.getClientRects().length > 0);
-        if (!bar || bar.querySelector('#pixelplayer-download-selected')) return;
-
-        const button = document.createElement('button');
-        button.id = 'pixelplayer-download-selected';
-        button.type = 'button';
-        button.className = 'btn-primary btn-transparent text-bold';
-        button.title = 'Download selected songs';
-        button.textContent = '↓ Download';
-        button.style.cssText = 'margin-inline-start:8px;white-space:nowrap;cursor:pointer;';
-        button.addEventListener('click', async function () {
-            const originalLabel = button.textContent;
-            button.disabled = true;
-            try {
-                const selection = window.appImManager && window.appImManager.chat &&
-                    window.appImManager.chat.selection;
-                const manager = window.appDownloadManager;
-                if (!selection || !manager || typeof manager.downloadToDisc !== 'function') {
-                    button.textContent = 'Unavailable';
-                    return;
-                }
-                const messages = await selection.getSelectedMessages();
-                const songs = (messages || []).filter(function (message) {
-                    const attrs = message && message.media && message.media.document &&
-                        message.media.document.attributes;
-                    return Array.isArray(attrs) && attrs.some(function (attribute) {
-                        return attribute && attribute._ === 'documentAttributeAudio' && !attribute.voice;
-                    });
-                });
-                if (!songs.length) {
-                    button.textContent = 'No songs selected';
-                    return;
-                }
-                for (let index = 0; index < songs.length; index++) {
-                    button.textContent = 'Downloading ' + (index + 1) + '/' + songs.length;
-                    await manager.downloadToDisc({ media: songs[index].media });
-                }
-                button.textContent = 'Downloads started';
-            } catch (error) {
-                console.error('[PixelPlayer] Telegram batch download failed', error);
-                button.textContent = 'Download failed';
-            } finally {
-                setTimeout(function () {
-                    button.disabled = false;
-                    button.textContent = originalLabel;
-                }, 2500);
-            }
-        });
-        bar.appendChild(button);
-    }
-
-    const observer = new MutationObserver(installButton);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-    installButton();
-})();
-""".trimIndent()
