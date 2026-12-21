@@ -29,7 +29,7 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
 @Composable
-fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
+fun AddScreen(paddingValues: PaddingValues = PaddingValues(), reserveMiniPlayerSpace: Boolean = false) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
@@ -101,7 +101,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
             ) {
                 Box(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
                     Column(Modifier.fillMaxSize()) {
-                        TelegramWebScreen()
+                        TelegramWebScreen(reserveMiniPlayerSpace = reserveMiniPlayerSpace)
                     }
                 }
             }
