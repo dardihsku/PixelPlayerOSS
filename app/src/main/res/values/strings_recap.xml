@@ -121,4 +121,8 @@
     <string name="recap_play_top_songs">Play top songs</string>
     <string name="recap_top_songs_queue_name">Top songs of %1$d</string>
     <string name="recap_replay">Watch again</string>
+    <string name="recap_intro_title_day">Your day in music</string>
+    <string name="recap_intro_title_week">Your week in music</string>
+    <string name="recap_intro_title_month">Your month in music</string>
+    <string name="recap_intro_title_life">Your life in music</string>
 </resources>
