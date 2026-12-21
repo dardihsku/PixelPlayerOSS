@@ -197,7 +197,18 @@ private fun IntroSlide(
         )
         Spacer(Modifier.height(12.dp))
         RecapBody(
-            text = stringResource(R.string.recap_intro_subtitle),
+            text = stringResource(
+                R.string.recap_intro_subtitle,
+                stringResource(
+                    when (slide.periodType) {
+                        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.DAY -> R.string.recap_period_day
+                        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.WEEK -> R.string.recap_period_week
+                        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.MONTH -> R.string.recap_period_month
+                        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR -> R.string.recap_period_year
+                        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.ALL_TIME -> R.string.recap_period_life
+                    }
+                )
+            ),
             color = palette.content,
             textAlign = TextAlign.Center,
             modifier = Modifier.recapReveal(reveal, order = 4)
