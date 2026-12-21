@@ -100,7 +100,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues()) {
                 )
             ) {
                 Box(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
-                    TelegramScreen()
+                    TelegramWebScreen()
                 }
             }
             }
