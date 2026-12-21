@@ -225,9 +225,10 @@ class PlaybackStatsRepository @Inject constructor(
         nowMillis: Long,
         allEvents: List<PlaybackEvent>,
         zoneId: ZoneId = ZoneId.systemDefault(),
-        rankingLimit: Int = STATS_RANKING_LIMIT
+        rankingLimit: Int = STATS_RANKING_LIMIT,
+        periodBounds: Pair<Long?, Long>? = null
     ): PlaybackStatsSummary {
-        val (startBound, endBound) = range.resolveBounds(allEvents, nowMillis, zoneId)
+        val (startBound, endBound) = periodBounds ?: range.resolveBounds(allEvents, nowMillis, zoneId)
         val filteredEvents = clipEvents(allEvents, lowerBound = startBound, upperBound = endBound)
 
         val songMap = songs.associateBy { it.id }
@@ -476,6 +477,32 @@ class PlaybackStatsRepository @Inject constructor(
                 zoneId = ZoneId.systemDefault()
             )
         }
+    }
+
+    /** A snapshot for an arbitrary calendar period, using the same rankings as Stats. */
+    suspend fun loadPeriodSummary(
+        period: RecapPeriod,
+        songs: List<Song>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlaybackStatsSummary? = withContext(Dispatchers.IO) {
+        val zone = ZoneId.systemDefault()
+        val bounds = period.bounds(nowMillis, zone) ?: return@withContext null
+        val range = when (period.type) {
+            RecapPeriodType.ALL_TIME -> StatsTimeRange.ALL
+            RecapPeriodType.YEAR -> StatsTimeRange.YEAR
+            RecapPeriodType.MONTH -> StatsTimeRange.MONTH
+            RecapPeriodType.WEEK -> StatsTimeRange.WEEK
+            RecapPeriodType.DAY -> StatsTimeRange.DAY
+        }
+        buildSummaryFromEvents(
+            range = range,
+            songs = songs,
+            nowMillis = bounds.second,
+            allEvents = readEvents(),
+            zoneId = zone,
+            rankingLimit = RECAP_RANKING_LIMIT,
+            periodBounds = bounds
+        )
     }
 
     /** Listened time per local calendar year across the whole history, oldest year first. */
