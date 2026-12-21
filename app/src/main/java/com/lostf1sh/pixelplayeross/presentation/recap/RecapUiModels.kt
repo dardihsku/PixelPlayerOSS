@@ -13,7 +13,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
 /** How many entries the ranked slides show, the leader included. */
-internal const val RECAP_RANKING_SIZE = 5
+internal const val RECAP_RANKING_SIZE = 10
 
 @Immutable
 sealed interface RecapUiState {
