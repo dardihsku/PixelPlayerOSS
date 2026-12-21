@@ -28,7 +28,7 @@ fun TelegramWebScreen() {
     var failed by remember { mutableStateOf(false) }
 
     BackHandler(enabled = canGoBack) { browser?.goBack() }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
