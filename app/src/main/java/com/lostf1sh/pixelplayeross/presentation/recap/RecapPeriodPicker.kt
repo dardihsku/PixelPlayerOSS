@@ -61,11 +61,11 @@ fun RecapPeriodPicker(
                 }
                 if (type != RecapPeriodType.ALL_TIME) {
                     Row {
-                        TextButton(onClick = { year-- }, enabled = year > 1900) { Text("‹") }
-                        TextButton(onClick = { year++ }, enabled = year < today.year) { Text(year.toString()) }
-                        TextButton(onClick = { year++ }, enabled = year < today.year) { Text("›") }
+                        TextButton(onClick = { year--; month = month.coerceIn(1, 12) }, enabled = year > 1900) { Text("‹") }
+                        TextButton(onClick = { year++; if (year == today.year) month = minOf(month, today.monthValue) }, enabled = year < today.year) { Text(year.toString()) }
+                        TextButton(onClick = { year++; if (year == today.year) month = minOf(month, today.monthValue) }, enabled = year < today.year) { Text("›") }
                     }
-                    if (year == today.year && month > today.monthValue) month = today.monthValue
+                    
                     if (type == RecapPeriodType.WEEK || type == RecapPeriodType.DAY) {
                         Row {
                             TextButton(onClick = { month-- }, enabled = month > 1) { Text("‹") }
