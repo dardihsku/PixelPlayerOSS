@@ -29,13 +29,18 @@ fun SpotifyWebScreen() {
     BackHandler(enabled = canGoBack) {
         browser?.goBack()
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = { browser?.goBack() }, enabled = canGoBack) { Text("Back") }
             Text("Spotify", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.spotify.com/login")))
+                }
+            }) { Text("Login in browser") }
             TextButton(onClick = {
                 val url = pageUrl
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spotify link", url))
