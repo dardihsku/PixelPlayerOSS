@@ -59,6 +59,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoGraph
@@ -193,6 +194,16 @@ fun StatsScreen(
     recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
 ) {
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
+    var showRecapSelector by rememberSaveable { mutableStateOf(false) }
+    if (showRecapSelector) {
+        com.lostf1sh.pixelplayeross.presentation.recap.RecapPeriodPicker(
+            onDismiss = { showRecapSelector = false },
+            onSelect = { period ->
+                showRecapSelector = false
+                navController.navigateSafely(Screen.Recap.createPeriodRoute(period))
+            }
+        )
+    }
     val recapEntries by recapEntryViewModel.statsEntries.collectAsStateWithLifecycle()
     val summary = uiState.summary
     val lazyListState = rememberLazyListState()
@@ -462,6 +473,13 @@ fun StatsScreen(
                         onBackClick = { navController.popBackStack() },
                         containerColor = Color.Transparent,
                         actions = {
+                            FilledIconButton(
+                                modifier = Modifier.padding(end = 8.dp),
+                                onClick = { showRecapSelector = true },
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface)
+                            ) {
+                                Icon(imageVector = Icons.Rounded.DateRange, contentDescription = "Listening recap selector")
+                            }
                             FilledIconButton(
                                 modifier = Modifier
                                     .padding(end = 12.dp),
