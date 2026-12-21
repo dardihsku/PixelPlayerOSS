@@ -1325,7 +1325,7 @@ class PlaybackStatsRepository @Inject constructor(
         internal const val UNKNOWN_GENRE = "Unknown Genre"
 
         /** Entries in each top list of a summary. */
-        private const val TOP_RANKING_LIMIT = 5
+        private const val TOP_RANKING_LIMIT = 10
 
         /** Entries in each top list shown on the stats screen. */
         private const val STATS_RANKING_LIMIT = 100
