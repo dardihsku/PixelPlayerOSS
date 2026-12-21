@@ -74,7 +74,7 @@ data class RecapGenreItem(
 sealed interface RecapSlide {
     val key: String
 
-    data class Intro(val year: Int, val isSoFar: Boolean, val periodLabel: String? = null) : RecapSlide {
+    data class Intro(val year: Int, val isSoFar: Boolean, val periodLabel: String? = null, val periodType: com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType = com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR, val bubbleLabel: String? = null) : RecapSlide {
         override val key: String get() = "intro"
     }
 
@@ -173,7 +173,9 @@ internal fun buildRecapSlides(
     isSoFar: Boolean,
     artistImages: Map<String, String>,
     canPlayTopSongs: Boolean,
-    periodLabel: String? = null
+    periodLabel: String? = null,
+    periodType: com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType = com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR,
+    bubbleLabel: String? = null
 ): List<RecapSlide> {
     val summary = recap.summary
     val totalMs = summary.totalDurationMs
@@ -221,7 +223,7 @@ internal fun buildRecapSlides(
         .map { it.toRecapItem() }
 
     return buildList {
-        add(RecapSlide.Intro(year = recap.year, isSoFar = isSoFar, periodLabel = periodLabel))
+        add(RecapSlide.Intro(year = recap.year, isSoFar = isSoFar, periodLabel = periodLabel, periodType = periodType, bubbleLabel = bubbleLabel))
         add(
             RecapSlide.Minutes(
                 year = recap.year,
