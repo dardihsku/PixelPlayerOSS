@@ -20,7 +20,7 @@ sealed interface RecapUiState {
     data object Loading : RecapUiState
 
     /** The year has too little listening (or none) for a story. */
-    data class NotEnoughData(val year: Int) : RecapUiState
+    data class NotEnoughData(val year: Int, val periodLabel: String? = null) : RecapUiState
 
     data class Ready(val model: RecapUiModel) : RecapUiState
 }
