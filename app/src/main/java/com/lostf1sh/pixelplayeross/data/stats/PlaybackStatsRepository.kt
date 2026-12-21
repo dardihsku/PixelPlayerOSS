@@ -1331,7 +1331,7 @@ class PlaybackStatsRepository @Inject constructor(
         private const val STATS_RANKING_LIMIT = 100
 
         /**
-         * Entries in each top list of a recap: enough that its top five stay full once the
+         * Entries in each top list of a recap: enough that its top ten stay full once the
          * entries it hides are left out. Genres hide the most: the unknown bucket and every
          * cloud source placeholder.
          */
