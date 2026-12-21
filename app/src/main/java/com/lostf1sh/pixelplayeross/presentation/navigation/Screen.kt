@@ -43,8 +43,10 @@ sealed class Screen(val route: String) {
     object DailyMixScreen : Screen("daily_mix")
     object RecentlyPlayed : Screen("recently_played")
     object Stats : Screen("stats")
-    object Recap : Screen("recap/{year}") {
+    object Recap : Screen("recap/{year}?period={period}&date={date}") {
         fun createRoute(year: Int) = "recap/$year"
+        fun createPeriodRoute(period: com.lostf1sh.pixelplayeross.data.stats.RecapPeriod) =
+            "recap/${period.date.year}?period=${period.type.name}&date=${period.date}"
     }
     object Duplicates : Screen("duplicates?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =
