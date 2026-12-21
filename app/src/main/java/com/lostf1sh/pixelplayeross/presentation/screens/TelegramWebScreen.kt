@@ -62,7 +62,13 @@ fun TelegramWebScreen() {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 val retainedWebView = TelegramWebDownloadCoordinator.acquireRetainedWebView()
-                (retainedWebView ?: WebView(ctx.applicationContext)).apply {
+                val webView = retainedWebView ?: WebView(ctx.applicationContext)
+                val bridgeToken = TelegramWebDownloadCoordinator.bridgeToken(webView)
+                val pageDownloadScript = downloadScript.replace(
+                    "__PIXELPLAYER_BRIDGE_TOKEN__",
+                    bridgeToken
+                )
+                webView.apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.allowFileAccess = false
@@ -70,7 +76,7 @@ fun TelegramWebScreen() {
                     CookieManager.getInstance().setAcceptCookie(true)
                     removeJavascriptInterface("PixelPlayerTelegramDownloads")
                     addJavascriptInterface(
-                        TelegramWebDownloadBridge(ctx.applicationContext) {
+                        TelegramWebDownloadBridge(ctx.applicationContext, bridgeToken) {
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         },
                         "PixelPlayerTelegramDownloads"
@@ -127,7 +133,7 @@ fun TelegramWebScreen() {
                             canGoBack = view.canGoBack()
                             CookieManager.getInstance().flush()
                             if (url?.let(android.net.Uri::parse)?.host == "web.telegram.org") {
-                                view.evaluateJavascript(downloadScript, null)
+                                view.evaluateJavascript(pageDownloadScript, null)
                             }
                         }
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
@@ -143,6 +149,9 @@ fun TelegramWebScreen() {
                     } else {
                         onResume()
                         resumeTimers()
+                        if (getUrl()?.let(android.net.Uri::parse)?.host == "web.telegram.org") {
+                            evaluateJavascript(pageDownloadScript, null)
+                        }
                     }
                 }
             },

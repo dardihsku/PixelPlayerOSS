@@ -19,6 +19,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import timber.log.Timber
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.WeakHashMap
 
 internal data class TelegramWebDownloadProgress(
     val batchId: String = "",
@@ -39,6 +42,7 @@ internal object TelegramWebDownloadCoordinator {
     private const val MAX_CHUNK_BASE64_LENGTH = 360_000
     private val lock = Any()
     private val activeFiles = linkedMapOf<String, ActiveFile>()
+    private val bridgeTokens = WeakHashMap<WebView, String>()
     private val mutableProgress = MutableStateFlow(TelegramWebDownloadProgress())
     val progress: StateFlow<TelegramWebDownloadProgress> = mutableProgress
     private var retainedWebView: WebView? = null
@@ -257,6 +261,10 @@ internal object TelegramWebDownloadCoordinator {
 
     fun isBatchActive(): Boolean = !mutableProgress.value.finished
 
+    fun bridgeToken(webView: WebView): String = synchronized(lock) {
+        bridgeTokens[webView] ?: UUID.randomUUID().toString().also { bridgeTokens[webView] = it }
+    }
+
     fun retainReleasedWebView(webView: WebView) {
         synchronized(lock) {
             if (!isBatchActive()) {
@@ -317,6 +325,7 @@ internal object TelegramWebDownloadCoordinator {
         (webView.parent as? android.view.ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.removeJavascriptInterface("PixelPlayerTelegramDownloads")
+        bridgeTokens.remove(webView)
         webView.destroy()
     }
 
@@ -326,19 +335,21 @@ internal object TelegramWebDownloadCoordinator {
 
 internal class TelegramWebDownloadBridge(
     context: Context,
+    private val expectedToken: String,
     requestNotificationPermission: () -> Unit
 ) {
     private val appContext = context.applicationContext
     private var requestNotificationPermission: (() -> Unit)? = requestNotificationPermission
 
     @JavascriptInterface
-    fun beginBatch(batchId: String, total: Int): String {
+    fun beginBatch(token: String?, batchId: String, total: Int): String {
+        if (!accepts(token)) return "unauthorized"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             requestNotificationPermission?.let { request ->
-                Handler(Looper.getMainLooper()).post(request)
+                Handler(Looper.getMainLooper()).post { request() }
             }
             return "notification_permission"
         }
@@ -350,28 +361,42 @@ internal class TelegramWebDownloadBridge(
     }
 
     @JavascriptInterface
-    fun beginFile(documentId: String, fileName: String, mimeType: String, size: Long): String =
-        TelegramWebDownloadCoordinator.beginFile(appContext, documentId, fileName, mimeType, size)
+    fun beginFile(token: String?, documentId: String, fileName: String, mimeType: String, size: Long): String =
+        if (accepts(token)) {
+            TelegramWebDownloadCoordinator.beginFile(appContext, documentId, fileName, mimeType, size)
+        } else {
+            "unauthorized"
+        }
 
     @JavascriptInterface
-    fun progress(documentId: String, downloadedBytes: Long, totalBytes: Long) =
-        TelegramWebDownloadCoordinator.reportWebProgress(documentId, downloadedBytes, totalBytes)
+    fun progress(token: String?, documentId: String, downloadedBytes: Long, totalBytes: Long) {
+        if (accepts(token)) {
+            TelegramWebDownloadCoordinator.reportWebProgress(documentId, downloadedBytes, totalBytes)
+        }
+    }
 
     @JavascriptInterface
-    fun writeChunk(documentId: String, chunkIndex: Int, base64Data: String): Boolean =
-        TelegramWebDownloadCoordinator.writeChunk(documentId, chunkIndex, base64Data)
+    fun writeChunk(token: String?, documentId: String, chunkIndex: Int, base64Data: String): Boolean =
+        accepts(token) && TelegramWebDownloadCoordinator.writeChunk(documentId, chunkIndex, base64Data)
 
     @JavascriptInterface
-    fun finishFile(documentId: String): Boolean =
-        TelegramWebDownloadCoordinator.finishFile(appContext, documentId)
+    fun finishFile(token: String?, documentId: String): Boolean =
+        accepts(token) && TelegramWebDownloadCoordinator.finishFile(appContext, documentId)
 
     @JavascriptInterface
-    fun failFile(documentId: String, reason: String) =
-        TelegramWebDownloadCoordinator.failFile(documentId, reason)
+    fun failFile(token: String?, documentId: String, reason: String) {
+        if (accepts(token)) TelegramWebDownloadCoordinator.failFile(documentId, reason)
+    }
 
     @JavascriptInterface
-    fun finishBatch(batchId: String) =
-        TelegramWebDownloadCoordinator.finishBatch(batchId)
+    fun finishBatch(token: String?, batchId: String) {
+        if (accepts(token)) TelegramWebDownloadCoordinator.finishBatch(batchId)
+    }
+
+    private fun accepts(token: String?): Boolean = token != null && MessageDigest.isEqual(
+        expectedToken.toByteArray(Charsets.UTF_8),
+        token.toByteArray(Charsets.UTF_8)
+    )
 }
 
 internal fun sanitizeTelegramAudioName(requestedName: String, requestedMimeType: String): String {

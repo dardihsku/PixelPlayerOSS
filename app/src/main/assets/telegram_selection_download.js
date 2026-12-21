@@ -1,6 +1,7 @@
 (function () {
     if (window.__pixelPlayerTelegramBatchDownloadInstalled) return;
     window.__pixelPlayerTelegramBatchDownloadInstalled = true;
+    const bridgeToken = '__PIXELPLAYER_BRIDGE_TOKEN__';
 
     function installButton() {
         const bars = Array.from(document.querySelectorAll('.selection-container'));
@@ -53,8 +54,11 @@
                 }
 
                 batchId = 'telegram_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-                const batchResult = bridge.beginBatch(batchId, songs.length);
+                const batchResult = bridge.beginBatch(bridgeToken, batchId, songs.length);
                 if (batchResult !== 'started') {
+                    if (batchResult === 'unauthorized') {
+                        throw new Error('Telegram download bridge was not authorized. Reload Telegram and try again.');
+                    }
                     if (batchResult === 'notification_permission') {
                         throw new Error('Allow notifications for PixelPlayer, then tap Download again.');
                     }
@@ -77,7 +81,7 @@
                             .filter(Boolean).join(' - ') || ('Telegram audio ' + (index + 1));
                     const mimeType = document.mime_type || 'audio/mpeg';
                     const startResult = bridge.beginFile(
-                        documentId, fileName, mimeType, Number(document.size) || 0
+                        bridgeToken, documentId, fileName, mimeType, Number(document.size) || 0
                     );
                     if (startResult === 'duplicate') {
                         skipped++;
@@ -94,6 +98,7 @@
                         if (download && typeof download.addNotifyListener === 'function') {
                             download.addNotifyListener(function (progress) {
                                 bridge.progress(
+                                    bridgeToken,
                                     documentId,
                                     Number(progress && progress.done) || 0,
                                     Number(progress && progress.total) || Number(document.size) || 0
@@ -115,17 +120,17 @@
                             for (let byteIndex = 0; byteIndex < bytes.length; byteIndex++) {
                                 binary += String.fromCharCode(bytes[byteIndex]);
                             }
-                            if (!bridge.writeChunk(documentId, chunkIndex++, btoa(binary))) {
+                            if (!bridge.writeChunk(bridgeToken, documentId, chunkIndex++, btoa(binary))) {
                                 throw new Error('Android could not write the downloaded audio.');
                             }
                         }
-                        if (!bridge.finishFile(documentId)) {
+                        if (!bridge.finishFile(bridgeToken, documentId)) {
                             throw new Error('Android could not publish the downloaded audio.');
                         }
                         saved++;
                     } catch (error) {
                         failed++;
-                        bridge.failFile(documentId, String(error && error.message || error));
+                        bridge.failFile(bridgeToken, documentId, String(error && error.message || error));
                         console.error('[PixelPlayer] Telegram audio failed', documentId, error);
                     }
                 }
@@ -134,7 +139,7 @@
                 console.error('[PixelPlayer] Telegram batch download failed', error);
                 button.textContent = error && error.message ? error.message : 'Telegram download failed';
             } finally {
-                if (batchStarted) bridge.finishBatch(batchId);
+                if (batchStarted) bridge.finishBatch(bridgeToken, batchId);
                 setTimeout(function () {
                     button.disabled = false;
                     if (!button.textContent.startsWith('Saved ')) {

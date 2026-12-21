@@ -36,34 +36,42 @@ class FakeElement {
 function createHarness({messages, downloadImpl, bridgeOverrides = {}, includeGlobals = true}) {
   const bar = new FakeElement();
   const calls = {batch: null, documents: [], files: new Map(), progress: [], finished: []};
+  const expectedToken = '__PIXELPLAYER_BRIDGE_TOKEN__';
   const button = () => bar.children[0];
   const bridge = {
-    beginBatch(batchId, total) {
+    beginBatch(token, batchId, total) {
+      assert.equal(token, '__PIXELPLAYER_BRIDGE_TOKEN__');
       calls.batch = {batchId, total};
       return 'started';
     },
-    beginFile(documentId, fileName, mimeType, size) {
+    beginFile(token, documentId, fileName, mimeType, size) {
+      assert.equal(token, expectedToken);
       calls.documents.push({documentId, fileName, mimeType, size});
       return 'started';
     },
-    progress(documentId, done, total) {
+    progress(token, documentId, done, total) {
+      assert.equal(token, expectedToken);
       calls.progress.push({documentId, done, total});
     },
-    writeChunk(documentId, index, encoded) {
+    writeChunk(token, documentId, index, encoded) {
+      assert.equal(token, expectedToken);
       const current = calls.files.get(documentId) || [];
       assert.equal(index, current.length);
       current.push(Buffer.from(encoded, 'base64'));
       calls.files.set(documentId, current);
       return true;
     },
-    finishFile(documentId) {
+    finishFile(token, documentId) {
+      assert.equal(token, expectedToken);
       calls.finished.push(documentId);
       return true;
     },
-    failFile(documentId, reason) {
+    failFile(token, documentId, reason) {
+      assert.equal(token, expectedToken);
       throw new Error(`unexpected failed file ${documentId}: ${reason}`);
     },
-    finishBatch(batchId) {
+    finishBatch(token, batchId) {
+      assert.equal(token, expectedToken);
       calls.finishedBatch = batchId;
     },
     ...bridgeOverrides
@@ -168,7 +176,8 @@ test('notification permission failures are made explicit before starting downloa
       throw new Error('download should not start');
     },
     bridgeOverrides: {
-      beginBatch(batchId, total) {
+      beginBatch(token, batchId, total) {
+        assert.equal(token, '__PIXELPLAYER_BRIDGE_TOKEN__');
         calls.batch = {batchId, total};
         return 'notification_permission';
       }
