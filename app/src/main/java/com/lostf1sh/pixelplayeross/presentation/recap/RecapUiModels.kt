@@ -82,7 +82,8 @@ sealed interface RecapSlide {
         val year: Int,
         val totalMs: Long,
         val activeDays: Int,
-        val averageDailyMs: Long
+        val averageDailyMs: Long,
+        val periodLabel: String? = null
     ) : RecapSlide {
         override val key: String get() = "minutes"
     }
@@ -227,7 +228,8 @@ internal fun buildRecapSlides(
                 totalMs = totalMs,
                 activeDays = summary.activeDays,
                 // The Stats year view's own per-day figure, so the two screens agree.
-                averageDailyMs = summary.averageDailyDurationMs
+                averageDailyMs = summary.averageDailyDurationMs,
+                periodLabel = periodLabel
             )
         )
         peakIndex(recap.monthlyDurationsMs)?.takeIf { periodLabel == null }?.let { peak ->
