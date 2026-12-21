@@ -329,4 +329,161 @@ fun TelegramScreen() {
                         }
                         message.links.forEach { url ->
                             Text(
-               
+                                url,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }
+                            )
+                        }
+                        message.buttonRows.forEach { row ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                row.forEach { button ->
+                                    OutlinedButton(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            when {
+                                                button.url != null -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(button.url))) }
+                                                button.actionType.startsWith("request_") -> Toast.makeText(context, "This Telegram button requires a device permission or picker that isn't available in this interface yet.", Toast.LENGTH_LONG).show()
+                                                else -> TelegramClientManager.pressButton(message.chatId, message.id, button)
+                                            }
+                                        }
+                                    ) { Text(button.label) }
+                                }
+                            }
+                        }
+                        Text(if (message.outgoing) "You" else "Telegram", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (messagesLoading && visibleMessages.isNotEmpty()) {
+                    item { Text("Loading older messages…", style = MaterialTheme.typography.labelSmall) }
+                }
+                if (canLoadMoreMessages && !messagesLoading) {
+                    item {
+                        OutlinedButton(onClick = { TelegramClientManager.loadMoreMessages() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (messageFilter == "Media") "Load more shared media" else if (messageFilter == "Links") "Load more links" else "Load older messages")
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { audioPicker.launch("audio/*") }) { Text("Audio") }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message") },
+                    maxLines = 4
+                )
+                Button(onClick = {
+                    TelegramClientManager.sendText(activeChatId!!, draft)
+                    draft = ""
+                }, enabled = draft.isNotBlank()) { Text("Send") }
+            }
+        } else if (!selectionConfirmed) {
+            Text("Choose chats", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Select the Telegram chats you want to show in PixelPlayer. This only changes this app's list; it won't delete or archive anything in Telegram.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(selectedChatIds.size.toString() + " selected", style = MaterialTheme.typography.labelLarge)
+            if (chats.isEmpty()) Text("Loading your Telegram chats…", style = MaterialTheme.typography.bodyMedium)
+            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                items(chats, key = { it.id }) { chat ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(chat.title, style = MaterialTheme.typography.bodyLarge)
+                            Text("Show in PixelPlayer", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Checkbox(checked = chat.id in selectedChatIds, onCheckedChange = { TelegramClientManager.setChatSelected(chat.id, it) })
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    selectionConfirmed = true
+                    TelegramClientManager.setChatSelectionConfirmed(true)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = selectedChatIds.isNotEmpty()
+            ) { Text("Proceed") }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Chats", style = MaterialTheme.typography.headlineSmall)
+                    Text("Your Telegram conversations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = {
+                    selectionConfirmed = false
+                    TelegramClientManager.setChatSelectionConfirmed(false)
+                }) { Text("Edit") }
+            }
+            val visibleChats = chats.filter { it.id in selectedChatIds }
+            if (visibleChats.isEmpty()) Text("No chats selected. Choose chats to display.")
+            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                items(visibleChats, key = { it.id }) { chat ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                activeChatId = chat.id
+                                messageFilter = "Messages"
+                                selectedMessageIds = emptySet()
+                                TelegramClientManager.openChat(chat.id)
+                            }
+                            .padding(horizontal = 2.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(52.dp),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    chat.title.trim().take(1).uppercase(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(chat.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                if (chat.lastMessageDate > 0) {
+                                    Text(
+                                        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(chat.lastMessageDate * 1000L)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                chat.lastMessage.ifBlank { "Open conversation" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        if (chat.unreadCount > 0) {
+                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
+                                Text(
+                                    chat.unreadCount.toString(),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+            }
+        }
+    }
+}

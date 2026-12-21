@@ -385,4 +385,221 @@ object TelegramClientManager {
                 body = content.caption?.text.orEmpty().ifBlank { "Animation" }
                 fileId = content.animation.animation.id
                 fileName = content.animation.fileName
-   
+                mimeType = content.animation.mimeType
+            }
+            is TdApi.MessageVoiceNote -> {
+                body = content.caption?.text.orEmpty().ifBlank { "Voice message" }
+                fileId = content.voiceNote.voice.id
+                fileName = "Voice message"
+                mimeType = content.voiceNote.mimeType
+            }
+            is TdApi.MessageVideoNote -> {
+                body = "Video message"
+                fileId = content.videoNote.video.id
+                fileName = "Video message"
+                mimeType = "video/mp4"
+            }
+            is TdApi.MessageSticker -> {
+                body = "Sticker " + content.sticker.emoji.orEmpty()
+                fileId = content.sticker.sticker.id
+                fileName = "Sticker"
+                mimeType = "image/webp"
+            }
+            else -> body = "Unsupported message type"
+        }
+        val rows = mutableListOf<List<TelegramButton>>()
+        when (val markup = message.replyMarkup) {
+            is TdApi.ReplyMarkupInlineKeyboard -> markup.rows.forEach { row ->
+                rows.add(row.map { button ->
+                    when (val type = button.type) {
+                        is TdApi.InlineKeyboardButtonTypeUrl -> TelegramButton(button.text, url = type.url, actionType = "url")
+                        is TdApi.InlineKeyboardButtonTypeCallback -> TelegramButton(button.text, callbackData = type.data, actionType = "callback")
+                        else -> TelegramButton(button.text)
+                    }
+                })
+            }
+            is TdApi.ReplyMarkupShowKeyboard -> markup.rows.forEach { row ->
+                rows.add(row.map { button ->
+                    val kind = when (button.type) {
+                        is TdApi.KeyboardButtonTypeRequestPhoneNumber -> "request_phone"
+                        is TdApi.KeyboardButtonTypeRequestLocation -> "request_location"
+                        is TdApi.KeyboardButtonTypeRequestPoll -> "request_poll"
+                        else -> "text"
+                    }
+                    TelegramButton(button.text, actionType = kind)
+                })
+            }
+        }
+        val links = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).findAll(body).map { it.value.trimEnd('.', ',', ')') }.toList()
+        fileId?.let { id -> client?.send(TdApi.GetFile(id)) { result -> if (result is TdApi.File) updateFile(result) } }
+        thumbnailFileId?.let { id -> client?.send(TdApi.DownloadFile(id, 1, 0, 0, false)) { result -> if (result is TdApi.File) updateFile(result) } }
+        return TelegramMessage(message.id, message.chatId, message.isOutgoing, message.date, body, fileId, fileName, links, mimeType, rows, audioTitle, audioPerformer, audioDuration, thumbnailFileId)
+    }
+
+    private fun updateFile(file: TdApi.File?) {
+        if (file == null) return
+        filesById[file.id] = file
+        val local = file.local
+        val state = TelegramDownloadState(
+            file.id,
+            local?.downloadedSize ?: 0L,
+            file.expectedSize.takeIf { it > 0 } ?: file.size,
+            local?.isDownloadingActive == true,
+            local?.isDownloadingCompleted == true,
+            local?.path.orEmpty()
+        )
+        mutableDownloads.value = mutableDownloads.value.toMutableMap().apply { put(file.id, state) }
+    }
+
+    fun sendText(chatId: Long, text: String) {
+        val value = text.trim()
+        if (value.isEmpty()) return
+        val formatted = TdApi.FormattedText(value, emptyArray())
+        send(TdApi.SendMessage(chatId, null, null, null, null, TdApi.InputMessageText(formatted, null, true)))
+    }
+
+    fun pressButton(chatId: Long, messageId: Long, button: TelegramButton) {
+        when {
+            button.callbackData != null -> send(TdApi.GetCallbackQueryAnswer(chatId, messageId, TdApi.CallbackQueryPayloadData(button.callbackData))) { result ->
+                if (result is TdApi.CallbackQueryAnswer) mutableCallbackAnswer.value = result
+                refreshMessage(chatId, messageId)
+            }
+            button.url != null -> Unit
+            else -> sendText(chatId, button.label)
+        }
+    }
+
+    fun downloadFile(fileId: Int) {
+        send(TdApi.DownloadFile(fileId, 16, 0, 0, false)) { result ->
+            if (result is TdApi.File) updateFile(result)
+        }
+    }
+
+    fun downloadThumbnail(fileId: Int) {
+        send(TdApi.DownloadFile(fileId, 1, 0, 0, false)) { result -> if (result is TdApi.File) updateFile(result) }
+    }
+
+    suspend fun downloadFileAndWait(fileId: Int, onProgress: (TelegramDownloadState) -> Unit): Boolean = coroutineScope {
+        val observer = launch { downloads.mapNotNull { it[fileId] }.distinctUntilChanged().collect(onProgress) }
+        val activeClient = client
+        val completed = if (activeClient == null) false else suspendCancellableCoroutine { continuation ->
+            activeClient.send(TdApi.DownloadFile(fileId, 16, 0, 0, true)) { result ->
+                val success = result is TdApi.File && result.local?.isDownloadingCompleted == true
+                if (result is TdApi.File) updateFile(result)
+                if (continuation.isActive) continuation.resume(success)
+            }
+        }
+        observer.cancel()
+        completed
+    }
+
+    fun exportDownloadedAudiosToPhone(context: Context, fileIds: List<Int>): Int {
+        val completed = fileIds.distinct().filter { id ->
+            mutableDownloads.value[id]?.isComplete == true || filesById[id]?.local?.isDownloadingCompleted == true
+        }
+        if (completed.isEmpty()) {
+            mutableMessagesError.value = "None of the selected songs have finished downloading yet."
+            return 0
+        }
+        completed.forEach { saveDownloadedAudioToLibrary(context, it) }
+        mutableMessagesError.value = "Added ${completed.size} song(s) to Music/PixelPlayer/Telegram."
+        return completed.size
+    }
+
+    fun pauseDownload(fileId: Int) {
+        send(TdApi.CancelDownloadFile(fileId, false))
+    }
+
+    fun resumeDownload(fileId: Int) = downloadFile(fileId)
+
+    fun openDownloadedFile(context: Context, fileId: Int) {
+        val path = filesById[fileId]?.local?.path ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".provider", file)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure { mutableMessagesError.value = it.message ?: "Couldn't open this file." }
+    }
+
+    fun saveDownloadedAudioToLibrary(context: Context, fileId: Int) {
+        val local = filesById[fileId]?.local
+        val source = local?.path?.let(::File)
+        if (local?.isDownloadingCompleted != true || source == null || !source.exists()) {
+            mutableMessagesError.value = "Download the audio before saving it to your music library."
+            return
+        }
+        runCatching {
+            val resolver = context.contentResolver
+            val name = source.name.ifBlank { "Telegram audio" }
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(source.extension.lowercase()) ?: "audio/mpeg"
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.TITLE, source.nameWithoutExtension)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/PixelPlayer/Telegram")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+            }
+            val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("PixelPlayer couldn't create a music-library entry.")
+            resolver.openOutputStream(destination)?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("PixelPlayer couldn't write the downloaded audio.")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val ready = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                resolver.update(destination, ready, null, null)
+            } else {
+                MediaScannerConnection.scanFile(context, arrayOf(source.absolutePath), arrayOf(mime), null)
+            }
+            mutableMessagesError.value = "Saved to Music/PixelPlayer/Telegram."
+        }.onFailure {
+            mutableMessagesError.value = it.message ?: "Couldn't save this audio."
+        }
+    }
+
+    fun sendAudio(context: Context, chatId: Long, uri: Uri) {
+        try {
+            val name = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            } ?: "audio"
+            val safeName = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            val target = File(context.cacheDir, "telegram_outgoing_audio").apply { mkdirs() }
+            val file = File(target, "${System.currentTimeMillis()}_$safeName")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Can't read the selected audio file.")
+            val audio = TdApi.InputAudio(TdApi.InputFileLocal(file.absolutePath), null, 0, name.take(64), "")
+            send(TdApi.SendMessage(chatId, null, null, null, null, TdApi.InputMessageAudio(audio, null)))
+        } catch (error: Exception) {
+            mutableState.value = mutableState.value.copy(message = "Couldn't attach audio: ${error.message ?: "unknown error"}")
+        }
+    }
+
+    fun submitPhone(phone: String) = send(TdApi.SetAuthenticationPhoneNumber(phone.trim(), null))
+    fun submitCode(code: String) = send(TdApi.CheckAuthenticationCode(code.trim()))
+    fun submitPassword(password: String) = send(TdApi.CheckAuthenticationPassword(password))
+    fun submitEmail(email: String) = send(TdApi.SetAuthenticationEmailAddress(email.trim()))
+    fun submitEmailCode(code: String) = send(TdApi.CheckAuthenticationEmailCode(TdApi.EmailAddressAuthenticationCode(code.trim())))
+
+    private fun send(function: TdApi.Function<*>) {
+        send(function) { }
+    }
+
+    private fun send(function: TdApi.Function<*>, callback: (TdApi.Object) -> Unit) {
+        val activeClient = client
+        if (activeClient == null) {
+            mutableState.value = TelegramLoginState(TelegramLoginStep.ERROR, "Telegram is not initialized. Close and reopen this screen.")
+            return
+        }
+        activeClient.send(function) { result ->
+            if (result is TdApi.Error) {
+                mutableState.value = mutableState.value.copy(message = result.message ?: "Telegram request failed.")
+                mutableMessagesError.value = result.message
+            } else callback(result)
+        }
+    }
+}
