@@ -51,8 +51,8 @@ class RecapViewModel @Inject constructor(
         com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.YEAR -> null
         com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.ALL_TIME -> "All time"
         com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.MONTH -> period.date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
-        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.DAY -> period.date.toString()
-        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.WEEK -> "${period.startDate} – ${period.endDateInclusive}"
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.DAY -> period.date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
+        com.lostf1sh.pixelplayeross.data.stats.RecapPeriodType.WEEK -> "${period.startDate!!.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))} – ${period.endDateInclusive!!.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))}"
     }
 
     private val _uiState = MutableStateFlow<RecapUiState>(RecapUiState.Loading)
@@ -71,7 +71,7 @@ class RecapViewModel @Inject constructor(
                 throw cancellation
             } catch (throwable: Exception) {
                 Timber.e(throwable, "Failed to build the %d recap", year)
-                _uiState.value = RecapUiState.NotEnoughData(year)
+                _uiState.value = RecapUiState.NotEnoughData(year, periodLabel)
             }
         }
     }
@@ -84,7 +84,7 @@ class RecapViewModel @Inject constructor(
         val songs = withContext(dispatchers.io) { musicRepository.getAllSongsOnce() }
         val recap = playbackStatsRepository.loadPeriodRecap(period, songs)
         if (recap == null || recap.summary.totalDurationMs <= 0L) {
-            _uiState.value = RecapUiState.NotEnoughData(year)
+            _uiState.value = RecapUiState.NotEnoughData(year, periodLabel)
             return
         }
 
