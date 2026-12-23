@@ -304,7 +304,7 @@ fun StatsScreen(
     }
 
     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-    val tabsHeight = 62.dp
+    val tabsHeight = 108.dp
     val showRangeTabIndicator = false
     val tabIndicatorExtraSpacing = if (showRangeTabIndicator) 8.dp else 0.dp
     val tabContentSpacing = 20.dp
@@ -536,6 +536,32 @@ fun StatsScreen(
                             }
                         }
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = ScreenGutter),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { }) {
+                            Text(stringResource(R.string.tab_overview))
+                        }
+                        TextButton(onClick = { showRecapSelector = true }) {
+                            Text(stringResource(R.string.tab_recap))
+                        }
+                        TextButton(onClick = {
+                            navController.navigateSafely(Screen.Distribution.route)
+                        }) {
+                            Text(stringResource(R.string.tab_distribution))
+                        }
+                        TextButton(onClick = {
+                            navController.navigateSafely(Screen.RecentlyPlayed.route)
+                        }) {
+                            Text(stringResource(R.string.tab_history))
+                        }
+                    }
 
                     RangeTabsHeader(
                         ranges = uiState.availableRanges,

@@ -312,4 +312,8 @@
     <string name="musicbrainz_applied">MusicBrainz identifiers saved. Missing year and placeholder names were enriched.</string>
 
     <string name="tab_stats">Stats</string>
+    <string name="tab_overview">Overview</string>
+    <string name="tab_recap">Recap</string>
+    <string name="tab_distribution">Distribution</string>
+    <string name="tab_history">History</string>
 </resources>
