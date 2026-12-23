@@ -40,8 +40,7 @@ class PlaybackHistoryModuleHandler @Inject constructor(
     }
 
     override suspend fun countEntries(): Int = withContext(Dispatchers.IO) {
-        val songs = musicRepository.getAudioFiles().first()
-        playbackStatsRepository.exportEventsForBackup(songs).size
+        playbackStatsRepository.exportEventsForBackup().size
     }
 
     override suspend fun snapshot(): String = export()

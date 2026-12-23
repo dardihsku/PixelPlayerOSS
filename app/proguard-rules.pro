@@ -73,3 +73,8 @@
     public static int d(...);
     public static int i(...);
 }
+
+# Keep the JNI entry point and model classes used by the Chromaprint wrapper.
+-keep class com.lalilu.fpcalc.Fpcalc { *; }
+-keep class com.lalilu.fpcalc.FpcalcParams { *; }
+-keep class com.lalilu.fpcalc.FpcalcResult { *; }
