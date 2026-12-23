@@ -50,6 +50,7 @@ fun DistributionScreen(
     val summary = state.summary
     val breakdown = state.breakdown
     var usePlayCount by remember { mutableStateOf(false) }
+    var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
 
     Column(
         modifier = Modifier
@@ -166,9 +167,19 @@ fun DistributionScreen(
                                         Modifier.weight(1f).height(13.dp)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = intensity))
+                                            .clickable { selectedCalendarDate = date }
                                     )
                                 }
                             }
+                        }
+                        selectedCalendarDate?.let { date ->
+                            val duration = durationByDate[date] ?: 0L
+                            val plays = countByDate[date] ?: 0
+                            Text(
+                                "${date.dayOfMonth} ${date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} · $plays plays · ${formatListeningDurationCompact(duration)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                         Text("Last 52 weeks · darker means more listening", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
