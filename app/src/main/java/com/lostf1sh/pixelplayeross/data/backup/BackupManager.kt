@@ -155,7 +155,7 @@ class BackupManager @Inject constructor(
 
             plan.availableModules.toList().sortedBy { it.key }.forEach { section ->
                 val moduleInfo = plan.manifest.modules[section.key]
-                if (moduleInfo != null && moduleInfo.sizeBytes > BackupReader.MAX_MODULE_PAYLOAD_BYTES) {
+                if (moduleInfo != null && moduleInfo.sizeBytes > BackupReader.maxPayloadBytes(section.key)) {
                     warnings.add(
                         "${section.label}: payload is ${moduleInfo.sizeBytes / (1024 * 1024)}MB, " +
                             "so preview validation was skipped to avoid running out of memory."
