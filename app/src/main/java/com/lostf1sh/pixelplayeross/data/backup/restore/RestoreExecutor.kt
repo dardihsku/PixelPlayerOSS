@@ -58,12 +58,11 @@ class RestoreExecutor @Inject constructor(
             selectedModules.forEach { section ->
                 currentSection = section
                 val moduleInfo = plan.manifest.modules[section.key]
-                if (moduleInfo != null &&
-                    moduleInfo.sizeBytes > BackupReader.MAX_MODULE_PAYLOAD_BYTES
-                ) {
+                val maxPayloadBytes = BackupReader.maxPayloadBytes(section.key)
+                if (moduleInfo != null && moduleInfo.sizeBytes > maxPayloadBytes) {
                     throw IllegalStateException(
                         "Backup payload for ${section.label} is ${moduleInfo.sizeBytes / (1024 * 1024)}MB, " +
-                            "which exceeds the ${BackupReader.MAX_MODULE_PAYLOAD_BYTES / (1024 * 1024)}MB restore safety limit."
+                            "which exceeds the ${maxPayloadBytes / (1024 * 1024)}MB restore safety limit."
                     )
                 }
 
