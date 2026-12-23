@@ -123,11 +123,13 @@ class ArtistImagesModuleHandler @Inject constructor(
     ): List<ArtistImageBackupEntry> {
         val pending = mutableListOf<ArtistImageBackupEntry>()
         entries.forEach { entry ->
-            val artistId = musicDao.getArtistIdByNormalizedName(entry.artistName)
-            if (artistId == null) {
+            val matchingArtistIds = musicDao.getArtistIdsByNormalizedName(entry.artistName)
+            // Names are not unique in a music library. Never assign artwork arbitrarily.
+            if (matchingArtistIds.size != 1) {
                 pending.add(entry)
                 return@forEach
             }
+            val artistId = matchingArtistIds.single()
             // Restoring this module replaces the artist's saved image choices.
             // An empty URL or absent custom image means that source was not present
             // in the backup, so clear stale data left by the current installation.
