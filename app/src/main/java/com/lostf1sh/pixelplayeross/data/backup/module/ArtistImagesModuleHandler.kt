@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.data.backup.module
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.util.Base64
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -152,9 +153,27 @@ class ArtistImagesModuleHandler @Inject constructor(
         entry: ArtistImageBackupEntry
     ): Boolean = try {
         val base64 = entry.customImageBase64 ?: return false
+        // Reject oversized or non-image payloads before writing anything to the live image path.
+        if (base64.length > MAX_CUSTOM_IMAGE_BASE64_LENGTH) {
+            throw IllegalArgumentException("Custom artist image backup is too large")
+        }
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
+        if (bytes.isEmpty() || bytes.size > MAX_CUSTOM_IMAGE_BYTES) {
+            throw IllegalArgumentException("Custom artist image backup has an invalid size")
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalArgumentException("Custom artist image backup is not a valid image")
+        }
+
         val file = File(context.filesDir, "artist_art_${artistId}.jpg")
-        file.writeBytes(bytes)
+        val temp = File(context.filesDir, "artist_art_${artistId}.jpg.tmp")
+        temp.writeBytes(bytes)
+        if (!temp.renameTo(file)) {
+            temp.delete()
+            throw IllegalStateException("Unable to finalize restored artist image")
+        }
         musicDao.updateArtistCustomImage(artistId, file.absolutePath)
         true
     } catch (e: Exception) {
@@ -213,5 +232,7 @@ class ArtistImagesModuleHandler @Inject constructor(
     companion object {
         private const val TAG = "ArtistImagesHandler"
         private const val PENDING_RESTORE_FILE = "pending_artist_image_restores.json"
+        private const val MAX_CUSTOM_IMAGE_BYTES = 12 * 1024 * 1024
+        private const val MAX_CUSTOM_IMAGE_BASE64_LENGTH = MAX_CUSTOM_IMAGE_BYTES * 4 / 3 + 8
     }
 }
