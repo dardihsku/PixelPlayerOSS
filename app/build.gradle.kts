@@ -205,7 +205,6 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.github.cy745.fpcalc:fpcalc:75daa4514f")
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.profileinstaller)
     "baselineProfile"(project(":baselineprofile"))
