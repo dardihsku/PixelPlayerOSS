@@ -67,22 +67,29 @@ class ArtistImagesModuleHandler @Inject constructor(
     }
 
     override suspend fun countEntries(): Int = withContext(Dispatchers.IO) {
-        val names = musicDao.getAllArtistsListRaw()
+        val artists = musicDao.getAllArtistsListRaw()
+        val nameCounts = artists.groupingBy { normalizeArtistName(it.name) }.eachCount()
+        val names = artists
             .filter { artist ->
-                val hasDeezerImage = !artist.imageUrl.isNullOrBlank()
-                val hasReadableCustomImage = artist.customImageUri
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { path ->
-                        File(path).let {
-                            it.isFile && it.canRead() &&
-                                it.length() in 1..MAX_CUSTOM_IMAGE_BYTES.toLong()
-                        }
-                    } == true
-                hasDeezerImage || hasReadableCustomImage
+                nameCounts[normalizeArtistName(artist.name)] == 1 &&
+                    (
+                        !artist.imageUrl.isNullOrBlank() ||
+                            artist.customImageUri
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { path ->
+                                    File(path).let {
+                                        it.isFile && it.canRead() &&
+                                            it.length() in 1..MAX_CUSTOM_IMAGE_BYTES.toLong()
+                                    }
+                                } == true
+                        )
             }
             .map { normalizeArtistName(it.name) }
             .toMutableSet()
-        readPendingEntries().forEach { names.add(normalizeArtistName(it.artistName)) }
+        readPendingEntries().forEach { pending ->
+            val key = normalizeArtistName(pending.artistName)
+            if (nameCounts[key] == null) names.add(key)
+        }
         names.size
     }
 
@@ -128,6 +135,10 @@ class ArtistImagesModuleHandler @Inject constructor(
             if (entry.customImageBase64 != null) {
                 if (!writeCustomImage(artist.id, entry)) failedEntries.add(entry)
             } else {
+                val existingPath = musicDao.getArtistCustomImage(artist.id)
+                if (!existingPath.isNullOrBlank()) {
+                    File(existingPath).delete()
+                }
                 File(context.filesDir, "artist_art_${artist.id}.jpg").delete()
                 musicDao.updateArtistCustomImage(artist.id, null)
             }
