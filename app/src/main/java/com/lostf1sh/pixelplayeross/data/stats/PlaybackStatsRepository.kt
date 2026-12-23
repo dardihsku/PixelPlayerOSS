@@ -107,6 +107,17 @@ class PlaybackStatsRepository @Inject constructor(
         val playCount: Int
     )
 
+    data class DistributionDay(val date: LocalDate, val totalDurationMs: Long, val playCount: Int)
+    data class DistributionHour(val hour: Int, val totalDurationMs: Long, val playCount: Int)
+    data class DistributionWeekday(val dayOfWeek: DayOfWeek, val totalDurationMs: Long, val playCount: Int)
+    data class PlaybackDistributionBreakdown(
+        val days: List<DistributionDay>,
+        val hours: List<DistributionHour>,
+        val weekdays: List<DistributionWeekday>,
+        val totalDurationMs: Long,
+        val totalPlayCount: Int
+    )
+
     data class PlaybackSegment(
         val songId: String,
         val startMillis: Long,
@@ -691,6 +702,76 @@ class PlaybackStatsRepository @Inject constructor(
             nowMillis = nowMillis,
             allEvents = reconcileEventsWithSongs(songs, readEvents()),
             zoneId = ZoneId.systemDefault()
+        )
+    }
+
+    /**
+     * Detailed Distribution buckets. Durations are split across local hour/day boundaries;
+     * each play is counted once in the hour and date where its recorded interval ends.
+     */
+    suspend fun loadDistributionBreakdown(
+        scope: String?,
+        value: String?,
+        range: StatsTimeRange,
+        songs: List<Song>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlaybackDistributionBreakdown = withContext(Dispatchers.IO) {
+        val zone = ZoneId.systemDefault()
+        val scopedSongs = when (scope?.lowercase(Locale.ROOT)) {
+            "song" -> songs.filter { it.id == value }
+            "album" -> songs.filter { it.albumId.toString() == value || it.album.equals(value.orEmpty(), true) }
+            "artist" -> songs.filter { song ->
+                statsArtistNames(song).any { it.equals(value.orEmpty(), true) } || song.artistId.toString() == value
+            }
+            "genre" -> songs.filter { song -> GenreParser.split(song.genre).any { it.equals(value.orEmpty(), true) } }
+            else -> songs
+        }
+        val events = reconcileEventsWithSongs(songs, readEvents())
+        val (lower, upper) = range.resolveBounds(events, nowMillis, zone)
+        val allowedIds = scopedSongs.mapTo(HashSet()) { it.id }
+        val scopedEvents = clipEvents(events, lowerBound = lower, upperBound = upper)
+            .filter { it.songId in allowedIds }
+        val spans = mergeSpans(
+            scopedEvents.groupBy { it.songId }.flatMap { (_, songEvents) ->
+                mergeSongEvents(songEvents).map { PlaybackSpan(it.startMillis, it.endMillis) }
+            }
+        )
+        val dayDurations = sortedMapOf<LocalDate, Long>()
+        val hourDurations = LongArray(24)
+        val weekdayDurations = LongArray(7)
+        spans.forEach { span ->
+            var cursor = span.startMillis
+            while (cursor < span.endMillis) {
+                val local = Instant.ofEpochMilli(cursor).atZone(zone)
+                val nextHour = local.withMinute(0).withSecond(0).withNano(0).plusHours(1).toInstant().toEpochMilli()
+                val sliceEnd = min(span.endMillis, nextHour)
+                val duration = (sliceEnd - cursor).coerceAtLeast(0L)
+                if (duration > 0L) {
+                    dayDurations[local.toLocalDate()] = (dayDurations[local.toLocalDate()] ?: 0L) + duration
+                    hourDurations[local.hour] += duration
+                    weekdayDurations[local.dayOfWeek.value - 1] += duration
+                }
+                cursor = if (sliceEnd > cursor) sliceEnd else span.endMillis
+            }
+        }
+        val dayPlays = mutableMapOf<LocalDate, Int>()
+        val hourPlays = IntArray(24)
+        val weekdayPlays = IntArray(7)
+        scopedEvents.forEach { event ->
+            val local = Instant.ofEpochMilli(event.endMillis()).atZone(zone)
+            dayPlays[local.toLocalDate()] = (dayPlays[local.toLocalDate()] ?: 0) + 1
+            hourPlays[local.hour] += 1
+            weekdayPlays[local.dayOfWeek.value - 1] += 1
+        }
+        PlaybackDistributionBreakdown(
+            days = dayDurations.map { (date, duration) -> DistributionDay(date, duration, dayPlays[date] ?: 0) },
+            hours = (0 until 24).map { hour -> DistributionHour(hour, hourDurations[hour], hourPlays[hour]) },
+            weekdays = DayOfWeek.entries.map { day ->
+                val index = day.value - 1
+                DistributionWeekday(day, weekdayDurations[index], weekdayPlays[index])
+            },
+            totalDurationMs = spans.sumOf { it.durationMs },
+            totalPlayCount = scopedEvents.size
         )
     }
 
