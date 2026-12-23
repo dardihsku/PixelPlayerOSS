@@ -670,7 +670,9 @@ class PlaybackStatsRepository @Inject constructor(
                 statsArtistNames(song).any { it.equals(normalizedValue, ignoreCase = true) } ||
                     song.artistId.toString() == normalizedValue
             }
-            "genre" -> songs.filter { GenreParser.matches(it.genre, normalizedValue) }
+            "genre" -> songs.filter { song ->
+                GenreParser.split(song.genre).any { it.equals(normalizedValue, ignoreCase = true) }
+            }
             else -> emptyList()
         }
         buildSummaryFromEvents(
