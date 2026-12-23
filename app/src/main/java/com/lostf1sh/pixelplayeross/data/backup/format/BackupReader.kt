@@ -25,7 +25,12 @@ class BackupReader @Inject constructor(
     companion object {
         const val MAX_MANIFEST_BYTES = 512 * 1024
         const val MAX_MODULE_PAYLOAD_BYTES = 16 * 1024 * 1024
+        const val MAX_ARTIST_IMAGE_MODULE_PAYLOAD_BYTES = 32 * 1024 * 1024
         const val MAX_LEGACY_BACKUP_BYTES = 32 * 1024 * 1024
+
+        fun maxPayloadBytes(moduleKey: String): Int =
+            if (moduleKey == "artist_images") MAX_ARTIST_IMAGE_MODULE_PAYLOAD_BYTES
+            else MAX_MODULE_PAYLOAD_BYTES
     }
 
     /**
@@ -64,7 +69,7 @@ class BackupReader @Inject constructor(
             when (format) {
                 BackupFormatDetector.Format.PXPL_V4_ENCRYPTED -> throw BackupEncryptedException()
                 BackupFormatDetector.Format.PXPL_V3_ZIP -> {
-                    readEntryFromZip(uri, "$moduleKey.json", MAX_MODULE_PAYLOAD_BYTES)
+                    readEntryFromZip(uri, "$moduleKey.json", maxPayloadBytes(moduleKey))
                         ?: throw IllegalArgumentException("Module '$moduleKey' not found in backup")
                 }
                 BackupFormatDetector.Format.PXPL_V2_GZIP,
@@ -179,7 +184,7 @@ class BackupReader @Inject constructor(
                         entries[key] = zip.bufferedReader(Charsets.UTF_8).use { reader ->
                             readTextLimited(
                                 reader = reader,
-                                maxChars = maxChars,
+                                maxChars = minOf(maxChars, maxPayloadBytes(key)),
                                 sourceLabel = "Backup entry '$name'"
                             )
                         }
