@@ -109,7 +109,7 @@ class BackupFileValidator @Inject constructor(
                         val perEntryLimit = if (name == BackupManifest.MANIFEST_FILENAME) {
                             BackupReader.MAX_MANIFEST_BYTES.toLong()
                         } else {
-                            BackupReader.MAX_MODULE_PAYLOAD_BYTES.toLong()
+                            BackupReader.maxPayloadBytes(name.removeSuffix(".json")).toLong()
                         }
 
                         var entryBytes = 0L
