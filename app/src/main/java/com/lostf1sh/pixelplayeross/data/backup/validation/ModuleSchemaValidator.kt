@@ -5,6 +5,7 @@ import com.lostf1sh.pixelplayeross.data.backup.model.BackupSection
 import com.lostf1sh.pixelplayeross.data.backup.model.BackupValidationResult
 import com.lostf1sh.pixelplayeross.data.backup.model.Severity
 import com.lostf1sh.pixelplayeross.data.backup.model.ValidationError
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -334,6 +335,7 @@ class ModuleSchemaValidator @Inject constructor(
     }
 
     private fun validateArtistImages(array: com.google.gson.JsonArray, errors: MutableList<ValidationError>) {
+        val seenArtistNames = mutableSetOf<String>()
         array.forEachIndexed { i, element ->
             if (!element.isJsonObject) {
                 errors.add(ValidationError("INVALID_ARTIST_IMAGE_ENTRY", "ArtistImages[$i]: entry is not an object", module = "artist_images", severity = Severity.ERROR))
@@ -343,6 +345,15 @@ class ModuleSchemaValidator @Inject constructor(
             val artistName = obj.get("artistName")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             if (artistName.isBlank() || artistName.length > 500) {
                 errors.add(ValidationError("INVALID_ARTIST_NAME", "ArtistImages[$i]: artist name is missing or too long", module = "artist_images", severity = Severity.ERROR))
+            } else if (!seenArtistNames.add(artistName.trim().lowercase(Locale.ROOT))) {
+                errors.add(
+                    ValidationError(
+                        "DUPLICATE_ARTIST_NAME",
+                        "ArtistImages[$i]: duplicate artist name '$artistName'",
+                        module = "artist_images",
+                        severity = Severity.ERROR
+                    )
+                )
             }
             val imageUrl = obj.get("imageUrl")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             if (imageUrl.isNotEmpty() && !imageUrl.startsWith("https://")) {
