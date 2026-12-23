@@ -68,6 +68,36 @@ class ModuleSchemaValidatorTest {
     }
 
     @Test
+    fun `artist images with duplicate names ignoring case and whitespace fail`() {
+        val payload = """[
+            {"artistName": " Test Artist ", "imageUrl": "https://cdn.example.com/one.jpg"},
+            {"artistName": "test artist", "imageUrl": "https://cdn.example.com/two.jpg"}
+        ]"""
+        val result = validator.validate(BackupSection.ARTIST_IMAGES, payload)
+        assertTrue(result is BackupValidationResult.Invalid)
+        assertTrue((result as BackupValidationResult.Invalid).fatalErrors.any {
+            it.code == "DUPLICATE_ARTIST_NAME"
+        })
+    }
+
+    @Test
+    fun `artist images with valid custom image base64 passes schema validation`() {
+        val payload = """[{"artistName": "Test", "imageUrl": "", "customImageBase64": "aGVsbG8="}]"""
+        val result = validator.validate(BackupSection.ARTIST_IMAGES, payload)
+        assertTrue(result.isValid())
+    }
+
+    @Test
+    fun `artist images with malformed custom image base64 fails`() {
+        val payload = """[{"artistName": "Test", "customImageBase64": "not base64!"}]"""
+        val result = validator.validate(BackupSection.ARTIST_IMAGES, payload)
+        assertTrue(result is BackupValidationResult.Invalid)
+        assertTrue((result as BackupValidationResult.Invalid).fatalErrors.any {
+            it.code == "INVALID_CUSTOM_IMAGE_DATA"
+        })
+    }
+
+    @Test
     fun `playback history with negative duration emits warning`() {
         val payload = """[{"songId": "123", "timestamp": 1700000000000, "durationMs": -500}]"""
         val result = validator.validate(BackupSection.PLAYBACK_HISTORY, payload)
