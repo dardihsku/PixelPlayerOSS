@@ -51,11 +51,16 @@ class DistributionViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var summaryJob: Job? = null
 
+    init {
+        loadCurrentSummary()
+    }
+
     fun onQueryChanged(query: String) {
         _uiState.update { it.copy(query = query, selectedItem = null, summary = null) }
         searchJob?.cancel()
         if (query.isBlank()) {
             _uiState.update { it.copy(results = emptyList(), isSearching = false) }
+            loadCurrentSummary()
             return
         }
         searchJob = viewModelScope.launch {
@@ -134,7 +139,7 @@ class DistributionViewModel @Inject constructor(
             }.onSuccess { summary ->
                 _uiState.update { it.copy(summary = summary, isLoading = false) }
             }.onFailure { error ->
-                Timber.e(error, "Failed to load scoped Distribution summary for %s", item.scope)
+                Timber.e(error, "Failed to load Distribution summary for %s", item?.scope ?: "library")
                 _uiState.update { it.copy(summary = null, isLoading = false) }
             }
         }
