@@ -108,7 +108,7 @@ class ArtistImagesModuleHandler @Inject constructor(
     ): List<ArtistImageBackupEntry> {
         val pending = mutableListOf<ArtistImageBackupEntry>()
         entries.forEach { entry ->
-            val artistId = musicDao.getArtistIdByName(entry.artistName)
+            val artistId = musicDao.getArtistIdByNormalizedName(entry.artistName)
             if (artistId == null) {
                 pending.add(entry)
                 return@forEach
