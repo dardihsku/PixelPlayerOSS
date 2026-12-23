@@ -1,14 +1,17 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,9 +24,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import java.time.LocalDate
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -40,6 +51,8 @@ fun DistributionScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val summary = state.summary
+    val breakdown = state.breakdown
+    var usePlayCount by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -126,6 +139,91 @@ fun DistributionScreen(
                     )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !usePlayCount,
+                    onClick = { usePlayCount = false },
+                    label = { Text("Listening time") }
+                )
+                FilterChip(
+                    selected = usePlayCount,
+                    onClick = { usePlayCount = true },
+                    label = { Text("Play count") }
+                )
+            }
+
+            if (breakdown != null) {
+                Text("Listening calendar", style = MaterialTheme.typography.titleMedium)
+                val calendarDays = (0 until 364).map { LocalDate.now().minusDays((363 - it).toLong()) }
+                val durationByDate = breakdown.days.associate { it.date to it.totalDurationMs }
+                val countByDate = breakdown.days.associate { it.date to it.playCount }
+                val maxDaily = (if (usePlayCount) countByDate.values.maxOrNull()?.toLong() else durationByDate.values.maxOrNull())?.coerceAtLeast(1L) ?: 1L
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        calendarDays.chunked(7).forEach { week ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                week.forEach { date ->
+                                    val value = if (usePlayCount) countByDate[date]?.toLong() ?: 0L else durationByDate[date] ?: 0L
+                                    val intensity = if (value == 0L) 0.08f else (0.22f + 0.78f * value.toFloat() / maxDaily.toFloat()).coerceIn(0.22f, 1f)
+                                    Box(
+                                        Modifier.weight(1f).height(13.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = intensity))
+                                    )
+                                }
+                            }
+                        }
+                        Text("Last 52 weeks · darker means more listening", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                Text("By hour of day", style = MaterialTheme.typography.titleMedium)
+                val hourlyValues = breakdown.hours.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val maxHourly = (hourlyValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(142.dp).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.Bottom
+                    ) {
+                        breakdown.hours.forEachIndexed { index, hour ->
+                            val value = hourlyValues[index]
+                            Column(
+                                Modifier.weight(1f),
+                                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().height((100f * value / maxHourly).coerceAtLeast(if (value > 0) 3f else 0f).dp)
+                                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                                if (hour.hour % 3 == 0) {
+                                    Text(hour.hour.toString(), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("By weekday", style = MaterialTheme.typography.titleMedium)
+                val weekdayValues = breakdown.weekdays.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val maxWeekday = (weekdayValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        breakdown.weekdays.forEachIndexed { index, day ->
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Box(Modifier.weight(3f).height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Box(Modifier.fillMaxWidth(weekdayValues[index].toFloat() / maxWeekday.toFloat()).height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary))
+                                }
+                                Text(weekdayValues[index].toString(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+
             Text("Listening over time", style = MaterialTheme.typography.titleMedium)
             summary.timeline.forEach { entry ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
