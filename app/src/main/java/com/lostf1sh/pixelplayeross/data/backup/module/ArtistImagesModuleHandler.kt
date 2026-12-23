@@ -25,92 +25,161 @@ class ArtistImagesModuleHandler @Inject constructor(
 
     override val section = BackupSection.ARTIST_IMAGES
 
+    private val pendingRestoreFile: File
+        get() = File(context.filesDir, PENDING_RESTORE_FILE)
+
     override suspend fun export(): String = withContext(Dispatchers.IO) {
-        val artists = musicDao.getAllArtistsListRaw()
-        val entries = artists
-            .mapNotNull { artist ->
-                val imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() }
-                val customImageBase64 = artist.customImageUri
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { readFileAsBase64(it) }
-                if (imageUrl == null && customImageBase64 == null) return@mapNotNull null
-                ArtistImageBackupEntry(
+        val entriesByArtist = linkedMapOf<String, ArtistImageBackupEntry>()
+        musicDao.getAllArtistsListRaw().forEach { artist ->
+            val imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() }
+            val customImageBase64 = artist.customImageUri
+                ?.takeIf { it.isNotBlank() }
+                ?.let { readFileAsBase64(it) }
+            if (imageUrl != null || customImageBase64 != null) {
+                entriesByArtist[normalizeArtistName(artist.name)] = ArtistImageBackupEntry(
                     artistName = artist.name,
                     imageUrl = imageUrl ?: "",
                     customImageBase64 = customImageBase64
                 )
             }
-        gson.toJson(entries)
+        }
+        // Include images waiting for the first library scan after a fresh install.
+        readPendingEntries().forEach { pending ->
+            entriesByArtist.putIfAbsent(normalizeArtistName(pending.artistName), pending)
+        }
+        gson.toJson(entriesByArtist.values.toList())
     }
 
     override suspend fun countEntries(): Int = withContext(Dispatchers.IO) {
-        musicDao.getAllArtistsListRaw().count {
-            !it.imageUrl.isNullOrEmpty() || !it.customImageUri.isNullOrEmpty()
-        }
+        val names = musicDao.getAllArtistsListRaw()
+            .filter { !it.imageUrl.isNullOrEmpty() || !it.customImageUri.isNullOrEmpty() }
+            .map { normalizeArtistName(it.name) }
+            .toMutableSet()
+        readPendingEntries().forEach { names.add(normalizeArtistName(it.artistName)) }
+        names.size
     }
 
     override suspend fun snapshot(): String = export()
 
     override suspend fun restore(payload: String) = withContext(Dispatchers.IO) {
-        val type = TypeToken.getParameterized(List::class.java, ArtistImageBackupEntry::class.java).type
-        val entries: List<ArtistImageBackupEntry> = gson.fromJson(payload, type)
-        entries.forEach { entry ->
-            val artistId = musicDao.getArtistIdByName(entry.artistName) ?: return@forEach
-            if (entry.imageUrl.isNotBlank()) {
-                musicDao.updateArtistImageUrl(artistId, entry.imageUrl)
-            }
-            val customBase64 = entry.customImageBase64
-            if (customBase64 != null) {
-                try {
-                    val bytes = Base64.decode(customBase64, Base64.NO_WRAP)
-                    val file = File(context.filesDir, "artist_art_${artistId}.jpg")
-                    file.writeBytes(bytes)
-                    musicDao.updateArtistCustomImage(artistId, file.absolutePath)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed to restore custom image for artist: ${entry.artistName}")
-                }
-            }
-        }
+        val incoming = parseEntries(payload)
+        // Preserve previously deferred entries because restore is additive.
+        val combined = (readPendingEntries() + incoming)
+            .associateBy { normalizeArtistName(it.artistName) }
+            .values
+        writePendingEntries(applyEntries(combined.toList()))
     }
 
-    /**
-     * restore() is additive — it never writes blank values — so replaying the snapshot
-     * through it cannot undo image data a failed restore wrote onto artists that had none
-     * before. Rollback instead forces every artist back to exactly its snapshot state,
-     * clearing URLs/custom images for artists absent from the snapshot.
-     */
+    /** Retry unmatched artwork after a library scan has inserted its artist rows. */
+    suspend fun applyPendingRestores() = withContext(Dispatchers.IO) {
+        val pending = readPendingEntries()
+        if (pending.isEmpty()) return@withContext
+        writePendingEntries(applyEntries(pending))
+    }
+
     override suspend fun rollback(snapshot: String): Unit = withContext(Dispatchers.IO) {
-        val type = TypeToken.getParameterized(List::class.java, ArtistImageBackupEntry::class.java).type
-        val entries: List<ArtistImageBackupEntry> = gson.fromJson(snapshot, type) ?: emptyList()
-        val snapshotByName = entries.associateBy { it.artistName }
+        val entries = parseEntries(snapshot)
+        val snapshotByName = entries.associateBy { normalizeArtistName(it.artistName) }
+        val matchedNames = mutableSetOf<String>()
+        val failedEntries = mutableListOf<ArtistImageBackupEntry>()
 
         musicDao.getAllArtistsListRaw().forEach { artist ->
-            val entry = snapshotByName[artist.name]
+            val key = normalizeArtistName(artist.name)
+            val entry = snapshotByName[key]
+            if (entry != null) matchedNames.add(key)
             musicDao.updateArtistImageUrl(artist.id, entry?.imageUrl.orEmpty())
 
-            val customBase64 = entry?.customImageBase64
-            if (customBase64 != null) {
-                try {
-                    val bytes = Base64.decode(customBase64, Base64.NO_WRAP)
-                    val file = File(context.filesDir, "artist_art_${artist.id}.jpg")
-                    file.writeBytes(bytes)
-                    musicDao.updateArtistCustomImage(artist.id, file.absolutePath)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed to roll back custom image for artist: ${artist.name}")
-                }
+            if (entry?.customImageBase64 != null) {
+                if (!writeCustomImage(artist.id, entry)) failedEntries.add(entry)
             } else {
                 File(context.filesDir, "artist_art_${artist.id}.jpg").delete()
                 musicDao.updateArtistCustomImage(artist.id, null)
             }
         }
+
+        val unmatched = entries.filter { normalizeArtistName(it.artistName) !in matchedNames }
+        writePendingEntries((unmatched + failedEntries)
+            .associateBy { normalizeArtistName(it.artistName) }
+            .values.toList())
     }
+
+    private suspend fun applyEntries(
+        entries: List<ArtistImageBackupEntry>
+    ): List<ArtistImageBackupEntry> {
+        val pending = mutableListOf<ArtistImageBackupEntry>()
+        entries.forEach { entry ->
+            val artistId = musicDao.getArtistIdByName(entry.artistName)
+            if (artistId == null) {
+                pending.add(entry)
+                return@forEach
+            }
+            if (entry.imageUrl.isNotBlank()) {
+                musicDao.updateArtistImageUrl(artistId, entry.imageUrl)
+            }
+            if (entry.customImageBase64 != null && !writeCustomImage(artistId, entry)) {
+                pending.add(entry)
+            }
+        }
+        return pending
+    }
+
+    private suspend fun writeCustomImage(
+        artistId: Long,
+        entry: ArtistImageBackupEntry
+    ): Boolean = try {
+        val base64 = entry.customImageBase64 ?: return false
+        val bytes = Base64.decode(base64, Base64.NO_WRAP)
+        val file = File(context.filesDir, "artist_art_${artistId}.jpg")
+        file.writeBytes(bytes)
+        musicDao.updateArtistCustomImage(artistId, file.absolutePath)
+        true
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed to restore custom image for artist: ${entry.artistName}")
+        false
+    }
+
+    private fun parseEntries(payload: String): List<ArtistImageBackupEntry> {
+        val type = TypeToken.getParameterized(
+            List::class.java,
+            ArtistImageBackupEntry::class.java
+        ).type
+        return gson.fromJson<List<ArtistImageBackupEntry>>(payload, type) ?: emptyList()
+    }
+
+    private fun readPendingEntries(): List<ArtistImageBackupEntry> {
+        if (!pendingRestoreFile.exists()) return emptyList()
+        return try {
+            parseEntries(pendingRestoreFile.readText())
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to read pending artist image restores")
+            emptyList()
+        }
+    }
+
+    private fun writePendingEntries(entries: List<ArtistImageBackupEntry>) {
+        if (entries.isEmpty()) {
+            pendingRestoreFile.delete()
+            return
+        }
+        try {
+            val temp = File(context.filesDir, "$PENDING_RESTORE_FILE.tmp")
+            temp.writeText(gson.toJson(entries))
+            if (!temp.renameTo(pendingRestoreFile)) {
+                pendingRestoreFile.writeText(gson.toJson(entries))
+                temp.delete()
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to save pending artist image restores")
+        }
+    }
+
+    private fun normalizeArtistName(name: String): String = name.trim().lowercase()
 
     private fun readFileAsBase64(path: String): String? {
         return try {
             val file = File(path)
             if (!file.exists() || file.length() == 0L) return null
-            val bytes = file.readBytes()
-            Base64.encodeToString(bytes, Base64.NO_WRAP)
+            Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to read artist image: $path")
             null
@@ -119,5 +188,6 @@ class ArtistImagesModuleHandler @Inject constructor(
 
     companion object {
         private const val TAG = "ArtistImagesHandler"
+        private const val PENDING_RESTORE_FILE = "pending_artist_image_restores.json"
     }
 }
