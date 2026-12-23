@@ -213,6 +213,9 @@ class ListeningStatsTracker @Inject constructor(
             val nowRealtime = SystemClock.elapsedRealtime()
             accumulateRealtimeListening(existing, nowRealtime)
             existing.isPlaying = isPlaying
+            if (existing.fileIdentity == null && fileIdentity != null) {
+                existing.fileIdentity = fileIdentity
+            }
             existing.lastRealtimeMs = nowRealtime
             existing.lastKnownPositionMs = positionMs.coerceAtLeast(0L)
             existing.lastUpdateEpochMs = System.currentTimeMillis()
@@ -360,5 +363,5 @@ data class ActiveSession(
     var lastUpdateEpochMs: Long,
     var isPlaying: Boolean,
     val isVoluntary: Boolean,
-    val fileIdentity: String? = null
+    var fileIdentity: String? = null
 )

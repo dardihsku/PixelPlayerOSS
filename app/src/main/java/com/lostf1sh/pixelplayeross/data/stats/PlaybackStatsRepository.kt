@@ -703,7 +703,8 @@ class PlaybackStatsRepository @Inject constructor(
         var changed = false
         val reconciled = events.map { event ->
             val identity = event.fileIdentity ?: identityBySongId[event.songId]
-            val resolvedSongId = identity?.let(songIdByIdentity::get) ?: event.songId
+            val resolvedSongId = identity?.let(songIdByIdentity::get)
+                ?: if (identity != null) "unresolved:" + identity else event.songId
             if (identity != event.fileIdentity || resolvedSongId != event.songId) changed = true
             event.copy(songId = resolvedSongId, fileIdentity = identity)
         }
