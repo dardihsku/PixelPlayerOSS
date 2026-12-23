@@ -3,6 +3,7 @@ package com.lostf1sh.pixelplayeross.data.backup.format
 import android.content.Context
 import android.net.Uri
 import com.google.gson.Gson
+import com.lostf1sh.pixelplayeross.data.backup.format.BackupReader
 import com.lostf1sh.pixelplayeross.data.backup.model.BackupManifest
 import com.lostf1sh.pixelplayeross.data.backup.model.BackupModuleInfo
 import com.lostf1sh.pixelplayeross.di.BackupGson
@@ -36,6 +37,10 @@ class BackupWriter @Inject constructor(
 
             modulePayloads.forEach { (key, jsonPayload) ->
                 val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
+                val maxBytes = BackupReader.maxPayloadBytes(key)
+                require(bytes.size <= maxBytes) {
+                    "Backup module '$key' exceeds the ${maxBytes / (1024 * 1024)}MB safety limit."
+                }
                 payloadBytes[key] = bytes
                 modulesInfo[key] = BackupModuleInfo(
                     checksum = "sha256:${sha256(bytes)}",
