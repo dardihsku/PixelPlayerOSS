@@ -97,7 +97,7 @@ class BackupReader @Inject constructor(
             when (format) {
                 BackupFormatDetector.Format.PXPL_V4_ENCRYPTED -> throw BackupEncryptedException()
                 BackupFormatDetector.Format.PXPL_V3_ZIP -> {
-                    readAllEntriesFromZip(uri, MAX_MODULE_PAYLOAD_BYTES)
+                    readAllEntriesFromZip(uri, MAX_ARTIST_IMAGE_MODULE_PAYLOAD_BYTES)
                 }
                 BackupFormatDetector.Format.PXPL_V2_GZIP,
                 BackupFormatDetector.Format.LEGACY_GZIP,
