@@ -39,11 +39,18 @@ class ArtistImagesModuleHandler @Inject constructor(
                 readFileAsBase64(path)
                     ?: throw IllegalStateException(
                         "Cannot back up the custom artist image for '${artist.name}': " +
-                            "the saved image file is missing or unreadable."
+                            "the saved image file is missing, unreadable, or exceeds the 12MB limit."
                     )
             }
             if (imageUrl != null || customImageBase64 != null) {
-                entriesByArtist[normalizeArtistName(artist.name)] = ArtistImageBackupEntry(
+                val key = normalizeArtistName(artist.name)
+                if (entriesByArtist.containsKey(key)) {
+                    throw IllegalStateException(
+                        "Cannot back up artist images because more than one library artist is named '${artist.name}'. " +
+                            "Rename or resolve the duplicate artist entries first."
+                    )
+                }
+                entriesByArtist[key] = ArtistImageBackupEntry(
                     artistName = artist.name,
                     imageUrl = imageUrl ?: "",
                     customImageBase64 = customImageBase64
@@ -229,8 +236,12 @@ class ArtistImagesModuleHandler @Inject constructor(
     private fun readFileAsBase64(path: String): String? {
         return try {
             val file = File(path)
-            if (!file.exists() || file.length() == 0L) return null
-            Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+            if (!file.isFile || !file.canRead() || file.length() !in 1..MAX_CUSTOM_IMAGE_BYTES.toLong()) {
+                return null
+            }
+            val bytes = file.readBytes()
+            if (bytes.isEmpty() || bytes.size > MAX_CUSTOM_IMAGE_BYTES) return null
+            Base64.encodeToString(bytes, Base64.NO_WRAP)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to read artist image: $path")
             null
