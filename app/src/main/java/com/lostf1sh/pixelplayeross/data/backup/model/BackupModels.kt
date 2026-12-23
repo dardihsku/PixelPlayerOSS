@@ -23,7 +23,9 @@ data class PlaybackHistoryBackupEntry(
     val durationMs: Long,
     val startTimestamp: Long? = null,
     val endTimestamp: Long? = null,
-    val fileIdentity: String? = null
+    val fileIdentity: String? = null,
+    val audioFingerprint: String? = null,
+    val fingerprintDurationMs: Long? = null
 )
 
 data class ArtistImageBackupEntry(

@@ -8,6 +8,7 @@ import com.google.gson.reflect.TypeToken
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.utils.GenreParser
+import kotlin.math.abs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileNotFoundException
@@ -59,7 +60,9 @@ class PlaybackStatsRepository @Inject constructor(
         val durationMs: Long,
         val startTimestamp: Long? = null,
         val endTimestamp: Long? = null,
-        val fileIdentity: String? = null
+        val fileIdentity: String? = null,
+        val audioFingerprint: String? = null,
+        val fingerprintDurationMs: Long? = null
     )
 
     data class PlaybackHistoryEntry(
@@ -473,7 +476,9 @@ class PlaybackStatsRepository @Inject constructor(
         songs: List<Song>,
         nowMillis: Long = System.currentTimeMillis()
     ): ListeningRecap? {
-        val allEvents = withContext(Dispatchers.IO) { readEvents() }
+        val allEvents = withContext(Dispatchers.IO) {
+            reconcileEventsWithSongs(songs, readEvents())
+        }
         return withContext(Dispatchers.Default) {
             buildRecapFromEvents(
                 year = year,
@@ -504,7 +509,7 @@ class PlaybackStatsRepository @Inject constructor(
             range = range,
             songs = songs,
             nowMillis = bounds.second,
-            allEvents = readEvents(),
+            allEvents = reconcileEventsWithSongs(songs, readEvents()),
             zoneId = zone,
             rankingLimit = RECAP_RANKING_LIMIT,
             periodBounds = bounds
@@ -530,7 +535,9 @@ class PlaybackStatsRepository @Inject constructor(
     }
 
     suspend fun loadPeriodRecap(period: RecapPeriod, songs: List<Song>, nowMillis: Long = System.currentTimeMillis()): ListeningRecap? {
-        val events = withContext(Dispatchers.IO) { readEvents() }
+        val events = withContext(Dispatchers.IO) {
+            reconcileEventsWithSongs(songs, readEvents())
+        }
         return withContext(Dispatchers.Default) { buildPeriodRecapFromEvents(period, songs, nowMillis, events, ZoneId.systemDefault()) }
     }
 
@@ -692,27 +699,98 @@ class PlaybackStatsRepository @Inject constructor(
         events.map { event -> sanitizeEvent(event) }
     }
 
-    /** Attach stable filesystem identities to legacy events and reconnect restored events. */
-    private suspend fun reconcileEventsWithSongs(songs: List<Song>, events: List<PlaybackEvent>): List<PlaybackEvent> {
+    /**
+     * Reconnect history by same-device file identity first, then by a portable acoustic
+     * fingerprint. Fingerprints are generated only for songs with history or matching durations.
+     */
+    private suspend fun reconcileEventsWithSongs(
+        songs: List<Song>,
+        events: List<PlaybackEvent>
+    ): List<PlaybackEvent> {
         if (songs.isEmpty() || events.isEmpty()) return events
+
+        val songsById = songs.associateBy { it.id }
         val identityBySongId = songs.mapNotNull { song ->
             AudioFileIdentity.fromPath(song.path)?.let { identity -> song.id to identity }
         }.toMap()
         val songIdByIdentity = identityBySongId.entries.associate { (songId, identity) -> identity to songId }
-        if (identityBySongId.isEmpty()) return events
-        var changed = false
-        val reconciled = events.map { event ->
-            val identity = event.fileIdentity ?: identityBySongId[event.songId]
-            val resolvedSongId = identity?.let(songIdByIdentity::get)
-                ?: if (identity != null) "unresolved:" + identity else event.songId
-            if (identity != event.fileIdentity || resolvedSongId != event.songId) changed = true
-            event.copy(songId = resolvedSongId, fileIdentity = identity)
+
+        val songsNeedingFingerprint = linkedSetOf<String>()
+        events.forEach { event ->
+            if (event.audioFingerprint == null) {
+                val currentId = event.fileIdentity?.let(songIdByIdentity::get)
+                    ?: if (event.fileIdentity == null && songsById.containsKey(event.songId)) event.songId else null
+                if (currentId != null) songsNeedingFingerprint += currentId
+            }
         }
+
+        val targetFingerprintDurations = events
+            .filter { it.audioFingerprint != null && it.fileIdentity?.let(songIdByIdentity::get) == null }
+            .mapNotNull { it.fingerprintDurationMs?.takeIf { duration -> duration > 0L } }
+            .distinct()
+
+        val fingerprintCandidates = songs.filter { song ->
+            song.id in songsNeedingFingerprint ||
+                (song.duration > 0L && targetFingerprintDurations.any { duration ->
+                    abs(song.duration - duration) <= FINGERPRINT_DURATION_TOLERANCE_MS
+                })
+        }
+
+        val fingerprintBySongId = fingerprintCandidates.associateNotNull { song ->
+            AudioContentFingerprint.fromPath(song.path)?.let { song.id to it }
+        }
+        val songIdsByFingerprint = fingerprintBySongId.entries
+            .groupBy({ it.value.id }, { it.key })
+        var changed = false
+
+        val reconciled = events.map { event ->
+            val identitySongId = event.fileIdentity?.let(songIdByIdentity::get)
+            val fingerprintSongId = event.audioFingerprint
+                ?.let(songIdsByFingerprint::get)
+                ?.singleOrNull()
+            val legacySongId = if (
+                event.audioFingerprint == null &&
+                event.fileIdentity == null &&
+                songsById.containsKey(event.songId)
+            ) event.songId else null
+
+            val resolvedSongId = identitySongId ?: fingerprintSongId ?: legacySongId
+            val targetSong = resolvedSongId?.let(songsById::get)
+            val generatedFingerprint = targetSong?.let { fingerprintBySongId[it.id] }
+            val fingerprint = event.audioFingerprint ?: generatedFingerprint?.id
+            val fingerprintDuration = event.fingerprintDurationMs
+                ?: generatedFingerprint?.durationMs
+            val currentIdentity = targetSong?.let { identityBySongId[it.id] }
+            val finalSongId = when {
+                resolvedSongId != null -> resolvedSongId
+                fingerprint != null -> "unresolved:fingerprint:$fingerprint"
+                event.fileIdentity != null -> "unresolved:" + event.fileIdentity
+                else -> event.songId
+            }
+
+            val updated = event.copy(
+                songId = finalSongId,
+                fileIdentity = currentIdentity ?: event.fileIdentity,
+                audioFingerprint = fingerprint,
+                fingerprintDurationMs = fingerprintDuration
+            )
+            if (updated != event) changed = true
+            updated
+        }
+
         if (changed) {
             val writeSucceeded = updateEventsAtomically { reconciled.toMutableList() }
             if (writeSucceeded) notifyStatsChanged()
         }
         return reconciled
+    }
+
+    private inline fun <K, V : Any> Iterable<K>.associateNotNull(
+        transform: (K) -> Pair<String, V>?
+    ): Map<String, V> = mapNotNull(transform).toMap()
+
+    private companion object {
+        const val FINGERPRINT_DURATION_TOLERANCE_MS = 15_000L
     }
 
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
@@ -744,7 +822,7 @@ class PlaybackStatsRepository @Inject constructor(
             val merged = (base + events)
                 .map { event -> sanitizeEvent(event) }
                 .distinctBy { event ->
-                    "${event.fileIdentity ?: event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}"
+                    "${event.audioFingerprint ?: event.fileIdentity ?: event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}"
                 }
                 .sortedBy { event -> event.timestamp }
                 .toMutableList()
@@ -823,7 +901,9 @@ class PlaybackStatsRepository @Inject constructor(
             durationMs = finalDuration,
             startTimestamp = finalStart,
             endTimestamp = safeEnd,
-            fileIdentity = event.fileIdentity?.takeIf { it.isNotBlank() }
+            fileIdentity = event.fileIdentity?.takeIf { it.isNotBlank() },
+            audioFingerprint = event.audioFingerprint?.takeIf { it.isNotBlank() },
+            fingerprintDurationMs = event.fingerprintDurationMs?.takeIf { it > 0L }
         )
     }
 

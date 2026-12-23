@@ -31,7 +31,9 @@ class PlaybackHistoryModuleHandler @Inject constructor(
                 durationMs = event.durationMs,
                 startTimestamp = event.startTimestamp,
                 endTimestamp = event.endTimestamp,
-                fileIdentity = event.fileIdentity
+                fileIdentity = event.fileIdentity,
+                audioFingerprint = event.audioFingerprint,
+                fingerprintDurationMs = event.fingerprintDurationMs
             )
         }
         gson.toJson(entries)
@@ -60,7 +62,9 @@ class PlaybackHistoryModuleHandler @Inject constructor(
                         durationMs = entry.durationMs,
                         startTimestamp = entry.startTimestamp,
                         endTimestamp = entry.endTimestamp,
-                        fileIdentity = entry.fileIdentity
+                        fileIdentity = entry.fileIdentity,
+                        audioFingerprint = entry.audioFingerprint,
+                        fingerprintDurationMs = entry.fingerprintDurationMs
                     )
                 },
                 clearExisting = clearExisting
