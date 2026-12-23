@@ -1,0 +1,142 @@
+package com.lostf1sh.pixelplayeross.presentation.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
+import com.lostf1sh.pixelplayeross.data.model.SearchResultItem
+import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
+import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
+import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
+import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
+import com.lostf1sh.pixelplayeross.di.DispatcherProvider
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+
+@HiltViewModel
+class DistributionViewModel @Inject constructor(
+    private val musicRepository: MusicRepository,
+    private val playbackStatsRepository: PlaybackStatsRepository,
+    private val dispatchers: DispatcherProvider
+) : ViewModel() {
+
+    data class SearchEntry(
+        val scope: String,
+        val value: String,
+        val title: String,
+        val subtitle: String
+    )
+
+    data class UiState(
+        val query: String = "",
+        val results: List<SearchEntry> = emptyList(),
+        val selectedItem: SearchEntry? = null,
+        val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
+        val summary: PlaybackStatsSummary? = null,
+        val isSearching: Boolean = false,
+        val isLoading: Boolean = false
+    )
+
+    private val _uiState = MutableStateFlow(UiState())
+    val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+    private var searchJob: Job? = null
+    private var summaryJob: Job? = null
+
+    fun onQueryChanged(query: String) {
+        _uiState.update { it.copy(query = query, selectedItem = null, summary = null) }
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _uiState.update { it.copy(results = emptyList(), isSearching = false) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(180)
+            _uiState.update { it.copy(isSearching = true) }
+            runCatching {
+                withContext(dispatchers.io) {
+                    val libraryResults = musicRepository.searchAll(query.trim(), SearchFilterType.ALL).first()
+                    val genres = musicRepository.getGenres().first()
+                    val entries = buildList {
+                        libraryResults.forEach { item ->
+                            when (item) {
+                                is SearchResultItem.SongItem -> add(
+                                    SearchEntry("song", item.song.id, item.song.title, item.song.displayArtist)
+                                )
+                                is SearchResultItem.AlbumItem -> add(
+                                    SearchEntry("album", item.album.id.toString(), item.album.title, item.album.artist)
+                                )
+                                is SearchResultItem.ArtistItem -> add(
+                                    SearchEntry("artist", item.artist.id.toString(), item.artist.name, "${item.artist.songCount} songs")
+                                )
+                                is SearchResultItem.PlaylistItem -> Unit
+                            }
+                        }
+                        genres.filter { it.name.contains(query.trim(), ignoreCase = true) }.forEach { genre ->
+                            add(SearchEntry("genre", genre.name, genre.name, "Genre"))
+                        }
+                    }
+                    entries.distinctBy { "${it.scope}:${it.value}" }
+                }
+            }.onSuccess { entries ->
+                _uiState.update { it.copy(results = entries, isSearching = false) }
+            }.onFailure { error ->
+                Timber.e(error, "Failed to search Distribution library")
+                _uiState.update { it.copy(results = emptyList(), isSearching = false) }
+            }
+        }
+    }
+
+    fun selectItem(entry: SearchEntry) {
+        summaryJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedItem = entry,
+                query = entry.title,
+                results = emptyList(),
+                isLoading = true,
+                summary = null
+            )
+        }
+        loadSelectedSummary()
+    }
+
+    fun clearSelection() {
+        summaryJob?.cancel()
+        _uiState.update { it.copy(selectedItem = null, summary = null, query = "", results = emptyList()) }
+    }
+
+    fun onRangeSelected(range: StatsTimeRange) {
+        if (_uiState.value.selectedRange == range) return
+        _uiState.update { it.copy(selectedRange = range) }
+        if (_uiState.value.selectedItem != null) loadSelectedSummary()
+    }
+
+    private fun loadSelectedSummary() {
+        val item = _uiState.value.selectedItem ?: return
+        val range = _uiState.value.selectedRange
+        summaryJob?.cancel()
+        summaryJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            runCatching {
+                withContext(dispatchers.io) {
+                    val songs = musicRepository.getAllSongsOnce()
+                    playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs)
+                }
+            }.onSuccess { summary ->
+                _uiState.update { it.copy(summary = summary, isLoading = false) }
+            }.onFailure { error ->
+                Timber.e(error, "Failed to load scoped Distribution summary for %s", item.scope)
+                _uiState.update { it.copy(summary = null, isLoading = false) }
+            }
+        }
+    }
+}
