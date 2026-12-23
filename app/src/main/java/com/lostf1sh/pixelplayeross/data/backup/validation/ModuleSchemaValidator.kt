@@ -335,14 +335,32 @@ class ModuleSchemaValidator @Inject constructor(
 
     private fun validateArtistImages(array: com.google.gson.JsonArray, errors: MutableList<ValidationError>) {
         array.forEachIndexed { i, element ->
-            if (!element.isJsonObject) return@forEachIndexed
+            if (!element.isJsonObject) {
+                errors.add(ValidationError("INVALID_ARTIST_IMAGE_ENTRY", "ArtistImages[$i]: entry is not an object", module = "artist_images", severity = Severity.ERROR))
+                return@forEachIndexed
+            }
             val obj = element.asJsonObject
-            val imageUrl = obj.get("imageUrl")?.asString ?: ""
+            val artistName = obj.get("artistName")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            if (artistName.isBlank() || artistName.length > 500) {
+                errors.add(ValidationError("INVALID_ARTIST_NAME", "ArtistImages[$i]: artist name is missing or too long", module = "artist_images", severity = Severity.ERROR))
+            }
+            val imageUrl = obj.get("imageUrl")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             if (imageUrl.isNotEmpty() && !imageUrl.startsWith("https://")) {
                 errors.add(ValidationError("INSECURE_URL", "ArtistImages[$i]: URL is not HTTPS", module = "artist_images", severity = Severity.WARNING))
             }
             if (imageUrl.length > 2000) {
                 errors.add(ValidationError("URL_TOO_LONG", "ArtistImages[$i]: URL exceeds 2000 chars", module = "artist_images", severity = Severity.WARNING))
+            }
+            val imageData = obj.get("customImageBase64")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString
+            if (imageData != null) {
+                val maxEncodedLength = 12 * 1024 * 1024 * 4 / 3 + 8
+                if (imageData.isEmpty() || imageData.length > maxEncodedLength ||
+                    !imageData.matches(Regex("^[A-Za-z0-9+/]*={0,2}$"))
+                ) {
+                    errors.add(ValidationError("INVALID_CUSTOM_IMAGE_DATA", "ArtistImages[$i]: custom image data is malformed or too large", module = "artist_images", severity = Severity.ERROR))
+                }
             }
         }
     }
