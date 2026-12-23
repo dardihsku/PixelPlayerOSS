@@ -233,23 +233,94 @@ fun DistributionScreen(
             }
 
             Text("Listening over time", style = MaterialTheme.typography.titleMedium)
-            summary.timeline.forEach { entry ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(entry.label, style = MaterialTheme.typography.bodyLarge)
-                            Text("${entry.playCount} plays", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val timelineValues = summary.timeline.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+            val timelineMax = (timelineValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    summary.timeline.forEachIndexed { index, entry ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                Text(entry.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (usePlayCount) "${entry.playCount} plays" else formatListeningDurationCompact(entry.totalDurationMs),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                Box(
+                                    Modifier.fillMaxWidth(timelineValues[index].toFloat() / timelineMax.toFloat())
+                                        .height(9.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
                         }
-                        Text(formatListeningDurationCompact(entry.totalDurationMs), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+            }
+
+            Text("Top songs", style = MaterialTheme.typography.titleMedium)
+            summary.topSongs.take(10).forEachIndexed { index, song ->
+                RankingRow(
+                    rank = index + 1,
+                    title = song.title,
+                    subtitle = song.artist,
+                    value = if (usePlayCount) "${song.playCount} plays" else formatListeningDurationCompact(song.totalDurationMs)
+                )
+            }
+            Text("Top artists", style = MaterialTheme.typography.titleMedium)
+            summary.topArtists.take(10).forEachIndexed { index, artist ->
+                RankingRow(
+                    rank = index + 1,
+                    title = artist.artist,
+                    subtitle = "${artist.uniqueSongs} songs",
+                    value = if (usePlayCount) "${artist.playCount} plays" else formatListeningDurationCompact(artist.totalDurationMs)
+                )
+            }
+            Text("Top albums", style = MaterialTheme.typography.titleMedium)
+            summary.topAlbums.take(10).forEachIndexed { index, album ->
+                RankingRow(
+                    rank = index + 1,
+                    title = album.album,
+                    subtitle = "${album.uniqueSongs} tracks",
+                    value = if (usePlayCount) "${album.playCount} plays" else formatListeningDurationCompact(album.totalDurationMs)
+                )
+            }
+            Text("Top genres", style = MaterialTheme.typography.titleMedium)
+            summary.topGenres.take(10).forEachIndexed { index, genre ->
+                RankingRow(
+                    rank = index + 1,
+                    title = genre.genre,
+                    subtitle = "${genre.uniqueArtists} artists",
+                    value = if (usePlayCount) "${genre.playCount} plays" else formatListeningDurationCompact(genre.totalDurationMs)
+                )
             }
         } else if (!state.isLoading) {
             Text("No listening history for this item in the selected period.", style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+
+@Composable
+private fun RankingRow(
+    rank: Int,
+    title: String,
+    subtitle: String,
+    value: String
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Text(rank.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(value, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
