@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -195,7 +196,7 @@ class ArtistImagesModuleHandler @Inject constructor(
             parseEntries(pendingRestoreFile.readText())
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to read pending artist image restores")
-            emptyList()
+            throw IllegalStateException("Pending artist image restore data is unreadable", e)
         }
     }
 
@@ -220,7 +221,7 @@ class ArtistImagesModuleHandler @Inject constructor(
         }
     }
 
-    private fun normalizeArtistName(name: String): String = name.trim().lowercase()
+    private fun normalizeArtistName(name: String): String = name.trim().lowercase(Locale.ROOT)
 
     private fun readFileAsBase64(path: String): String? {
         return try {
