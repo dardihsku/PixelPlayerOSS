@@ -58,7 +58,8 @@ class PlaybackStatsRepository @Inject constructor(
         val timestamp: Long,
         val durationMs: Long,
         val startTimestamp: Long? = null,
-        val endTimestamp: Long? = null
+        val endTimestamp: Long? = null,
+        val fileIdentity: String? = null
     )
 
     data class PlaybackHistoryEntry(
@@ -176,7 +177,8 @@ class PlaybackStatsRepository @Inject constructor(
     suspend fun recordPlayback(
         songId: String,
         durationMs: Long,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        fileIdentity: String? = null
     ) = withContext(Dispatchers.IO) {
         if (songId.isBlank()) return@withContext
         val coercedTimestamp = timestamp.coerceAtLeast(0L)
@@ -187,7 +189,8 @@ class PlaybackStatsRepository @Inject constructor(
             timestamp = coercedTimestamp,
             durationMs = coercedDuration,
             startTimestamp = start,
-            endTimestamp = coercedTimestamp
+            endTimestamp = coercedTimestamp,
+            fileIdentity = fileIdentity
         )
         val writeSucceeded = updateEventsAtomically { events ->
             events += sanitizedEvent
@@ -210,7 +213,7 @@ class PlaybackStatsRepository @Inject constructor(
         anchorDate: LocalDate? = null
     ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
-        val allEvents = readEvents()
+        val allEvents = reconcileEventsWithSongs(songs, readEvents())
         buildSummaryFromEvents(
             range = range,
             songs = songs,
@@ -679,13 +682,36 @@ class PlaybackStatsRepository @Inject constructor(
             range = range,
             songs = scopedSongs,
             nowMillis = nowMillis,
-            allEvents = readEvents(),
+            allEvents = reconcileEventsWithSongs(songs, readEvents()),
             zoneId = ZoneId.systemDefault()
         )
     }
 
-    suspend fun exportEventsForBackup(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
-        readEvents().map { event -> sanitizeEvent(event) }
+    suspend fun exportEventsForBackup(songs: List<Song> = emptyList()): List<PlaybackEvent> = withContext(Dispatchers.IO) {
+        val events = if (songs.isEmpty()) readEvents() else reconcileEventsWithSongs(songs, readEvents())
+        events.map { event -> sanitizeEvent(event) }
+    }
+
+    /** Attach stable filesystem identities to legacy events and reconnect restored events. */
+    private suspend fun reconcileEventsWithSongs(songs: List<Song>, events: List<PlaybackEvent>): List<PlaybackEvent> {
+        if (songs.isEmpty() || events.isEmpty()) return events
+        val identityBySongId = songs.mapNotNull { song ->
+            AudioFileIdentity.fromPath(song.path)?.let { identity -> song.id to identity }
+        }.toMap()
+        val songIdByIdentity = identityBySongId.entries.associate { (songId, identity) -> identity to songId }
+        if (identityBySongId.isEmpty()) return events
+        var changed = false
+        val reconciled = events.map { event ->
+            val identity = event.fileIdentity ?: identityBySongId[event.songId]
+            val resolvedSongId = identity?.let(songIdByIdentity::get) ?: event.songId
+            if (identity != event.fileIdentity || resolvedSongId != event.songId) changed = true
+            event.copy(songId = resolvedSongId, fileIdentity = identity)
+        }
+        if (changed) {
+            val writeSucceeded = updateEventsAtomically { reconciled.toMutableList() }
+            if (writeSucceeded) notifyStatsChanged()
+        }
+        return reconciled
     }
 
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
@@ -795,7 +821,8 @@ class PlaybackStatsRepository @Inject constructor(
             timestamp = safeEnd,
             durationMs = finalDuration,
             startTimestamp = finalStart,
-            endTimestamp = safeEnd
+            endTimestamp = safeEnd,
+            fileIdentity = event.fileIdentity?.takeIf { it.isNotBlank() }
         )
     }
 

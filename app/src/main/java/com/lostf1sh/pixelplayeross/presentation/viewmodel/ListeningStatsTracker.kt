@@ -6,6 +6,7 @@ import com.lostf1sh.pixelplayeross.data.DailyMixManager
 import com.lostf1sh.pixelplayeross.data.listenbrainz.ScrobbleManager
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
+import com.lostf1sh.pixelplayeross.data.stats.AudioFileIdentity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,7 +74,8 @@ class ListeningStatsTracker @Inject constructor(
             positionMs = positionMs,
             durationMs = durationMs,
             fallbackDurationMs = song?.duration ?: 0L,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            fileIdentity = song?.path?.let(AudioFileIdentity::fromPath)
         )
     }
 
@@ -99,7 +101,8 @@ class ListeningStatsTracker @Inject constructor(
         positionMs: Long,
         durationMs: Long,
         fallbackDurationMs: Long,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        fileIdentity: String? = null
     ) {
         finalizeCurrentSession()
         val safeSongId = songId?.takeIf { it.isNotBlank() }
@@ -120,7 +123,8 @@ class ListeningStatsTracker @Inject constructor(
             lastRealtimeMs = nowRealtime,
             lastUpdateEpochMs = nowEpoch,
             isPlaying = isPlaying,
-            isVoluntary = pendingVoluntarySongId == safeSongId
+            isVoluntary = pendingVoluntarySongId == safeSongId,
+            fileIdentity = fileIdentity
         )
         if (pendingVoluntarySongId == safeSongId) {
             pendingVoluntarySongId = null
@@ -167,7 +171,8 @@ class ListeningStatsTracker @Inject constructor(
             positionMs = positionMs,
             durationMs = durationMs,
             fallbackDurationMs = song?.duration ?: 0L,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            fileIdentity = song?.path?.let(AudioFileIdentity::fromPath)
         )
     }
 
@@ -193,7 +198,8 @@ class ListeningStatsTracker @Inject constructor(
         positionMs: Long,
         durationMs: Long,
         fallbackDurationMs: Long,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        fileIdentity: String? = null
     ) {
         val safeSongId = songId?.takeIf { it.isNotBlank() }
         if (safeSongId == null) {
@@ -220,7 +226,8 @@ class ListeningStatsTracker @Inject constructor(
             positionMs = positionMs,
             durationMs = durationMs,
             fallbackDurationMs = fallbackDurationMs,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            fileIdentity = fileIdentity
         )
     }
 
@@ -266,7 +273,8 @@ class ListeningStatsTracker @Inject constructor(
                 songId = songId,
                 listened = listened,
                 timestamp = timestamp,
-                forceSynchronous = forceSynchronousPersistence
+                forceSynchronous = forceSynchronousPersistence,
+                fileIdentity = session.fileIdentity
             )
         }
         currentSession = null
@@ -291,18 +299,19 @@ class ListeningStatsTracker @Inject constructor(
         songId: String,
         listened: Long,
         timestamp: Long,
-        forceSynchronous: Boolean
+        forceSynchronous: Boolean,
+        fileIdentity: String?
     ) {
         persistenceScope.launch {
             runCatching {
-                persistPlaybackInternal(songId = songId, listened = listened, timestamp = timestamp)
+                persistPlaybackInternal(songId = songId, listened = listened, timestamp = timestamp, fileIdentity = fileIdentity)
             }.onFailure { throwable ->
                 Timber.e(throwable, "Failed to persist listening session for song=%s", songId)
             }
         }
     }
 
-    private suspend fun persistPlaybackInternal(songId: String, listened: Long, timestamp: Long) {
+    private suspend fun persistPlaybackInternal(songId: String, listened: Long, timestamp: Long, fileIdentity: String?) {
         dailyMixManager.recordPlay(
             songId = songId,
             songDurationMs = listened,
@@ -311,7 +320,8 @@ class ListeningStatsTracker @Inject constructor(
         playbackStatsRepository.recordPlayback(
             songId = songId,
             durationMs = listened,
-            timestamp = timestamp
+            timestamp = timestamp,
+            fileIdentity = fileIdentity
         )
     }
 
@@ -349,5 +359,6 @@ data class ActiveSession(
     var lastRealtimeMs: Long,
     var lastUpdateEpochMs: Long,
     var isPlaying: Boolean,
-    val isVoluntary: Boolean
+    val isVoluntary: Boolean,
+    val fileIdentity: String? = null
 )

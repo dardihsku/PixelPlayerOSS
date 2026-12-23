@@ -5,6 +5,8 @@ import com.google.gson.reflect.TypeToken
 import com.lostf1sh.pixelplayeross.data.backup.model.BackupSection
 import com.lostf1sh.pixelplayeross.data.backup.model.PlaybackHistoryBackupEntry
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
+import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
+import kotlinx.coroutines.flow.first
 import com.lostf1sh.pixelplayeross.di.BackupGson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,26 +16,30 @@ import javax.inject.Singleton
 @Singleton
 class PlaybackHistoryModuleHandler @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
+    private val musicRepository: MusicRepository,
     @BackupGson private val gson: Gson
 ) : BackupModuleHandler {
 
     override val section = BackupSection.PLAYBACK_HISTORY
 
     override suspend fun export(): String = withContext(Dispatchers.IO) {
-        val entries = playbackStatsRepository.exportEventsForBackup().map { event ->
+        val songs = musicRepository.getAudioFiles().first()
+        val entries = playbackStatsRepository.exportEventsForBackup(songs).map { event ->
             PlaybackHistoryBackupEntry(
                 songId = event.songId,
                 timestamp = event.timestamp,
                 durationMs = event.durationMs,
                 startTimestamp = event.startTimestamp,
-                endTimestamp = event.endTimestamp
+                endTimestamp = event.endTimestamp,
+                fileIdentity = event.fileIdentity
             )
         }
         gson.toJson(entries)
     }
 
     override suspend fun countEntries(): Int = withContext(Dispatchers.IO) {
-        playbackStatsRepository.exportEventsForBackup().size
+        val songs = musicRepository.getAudioFiles().first()
+        playbackStatsRepository.exportEventsForBackup(songs).size
     }
 
     override suspend fun snapshot(): String = export()
@@ -53,7 +59,8 @@ class PlaybackHistoryModuleHandler @Inject constructor(
                         timestamp = entry.timestamp,
                         durationMs = entry.durationMs,
                         startTimestamp = entry.startTimestamp,
-                        endTimestamp = entry.endTimestamp
+                        endTimestamp = entry.endTimestamp,
+                        fileIdentity = entry.fileIdentity
                     )
                 },
                 clearExisting = clearExisting
