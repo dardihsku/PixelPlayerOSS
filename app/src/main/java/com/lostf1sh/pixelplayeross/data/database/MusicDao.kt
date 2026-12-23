@@ -1520,6 +1520,9 @@ interface MusicDao {
     @Query("SELECT id FROM artists WHERE LOWER(TRIM(name)) = LOWER(TRIM(:name)) LIMIT 1")
     suspend fun getArtistIdByNormalizedName(name: String): Long?
 
+    @Query("SELECT id FROM artists WHERE LOWER(TRIM(name)) = LOWER(TRIM(:name))")
+    suspend fun getArtistIdsByNormalizedName(name: String): List<Long>
+
     @Query("SELECT MAX(id) FROM artists")
     suspend fun getMaxArtistId(): Long?
 
