@@ -186,8 +186,12 @@ class ArtistImagesModuleHandler @Inject constructor(
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IllegalArgumentException("Custom artist image backup is not a valid image")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+            bounds.outWidth > MAX_CUSTOM_IMAGE_DIMENSION_PX ||
+            bounds.outHeight > MAX_CUSTOM_IMAGE_DIMENSION_PX ||
+            bounds.outWidth.toLong() * bounds.outHeight.toLong() > MAX_CUSTOM_IMAGE_TOTAL_PIXELS
+        ) {
+            throw IllegalArgumentException("Custom artist image backup has invalid or oversized dimensions")
         }
 
         val file = File(context.filesDir, "artist_art_${artistId}.jpg")
@@ -265,5 +269,7 @@ class ArtistImagesModuleHandler @Inject constructor(
         private const val PENDING_RESTORE_FILE = "pending_artist_image_restores.json"
         private const val MAX_CUSTOM_IMAGE_BYTES = 12 * 1024 * 1024
         private const val MAX_CUSTOM_IMAGE_BASE64_LENGTH = MAX_CUSTOM_IMAGE_BYTES * 4 / 3 + 8
+        private const val MAX_CUSTOM_IMAGE_DIMENSION_PX = 16_384
+        private const val MAX_CUSTOM_IMAGE_TOTAL_PIXELS = 80_000_000L
     }
 }
