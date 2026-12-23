@@ -126,11 +126,22 @@ class ArtistImagesModuleHandler @Inject constructor(
                 pending.add(entry)
                 return@forEach
             }
-            if (entry.imageUrl.isNotBlank()) {
-                musicDao.updateArtistImageUrl(artistId, entry.imageUrl)
-            }
-            if (entry.customImageBase64 != null && !writeCustomImage(artistId, entry)) {
-                pending.add(entry)
+            // Restoring this module replaces the artist's saved image choices.
+            // An empty URL or absent custom image means that source was not present
+            // in the backup, so clear stale data left by the current installation.
+            musicDao.updateArtistImageUrl(artistId, entry.imageUrl.takeIf { it.isNotBlank() })
+
+            if (entry.customImageBase64 != null) {
+                if (!writeCustomImage(artistId, entry)) {
+                    pending.add(entry)
+                }
+            } else {
+                val existingPath = musicDao.getArtistCustomImage(artistId)
+                if (!existingPath.isNullOrBlank()) {
+                    File(existingPath).delete()
+                }
+                File(context.filesDir, "artist_art_${artistId}.jpg").delete()
+                musicDao.updateArtistCustomImage(artistId, null)
             }
         }
         return pending
