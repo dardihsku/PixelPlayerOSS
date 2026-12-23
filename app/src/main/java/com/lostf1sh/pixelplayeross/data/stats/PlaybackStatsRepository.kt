@@ -766,7 +766,7 @@ class PlaybackStatsRepository @Inject constructor(
         PlaybackDistributionBreakdown(
             days = dayDurations.map { (date, duration) -> DistributionDay(date, duration, dayPlays[date] ?: 0) },
             hours = (0 until 24).map { hour -> DistributionHour(hour, hourDurations[hour], hourPlays[hour]) },
-            weekdays = DayOfWeek.entries.map { day ->
+            weekdays = DayOfWeek.values().map { day ->
                 val index = day.value - 1
                 DistributionWeekday(day, weekdayDurations[index], weekdayPlays[index])
             },

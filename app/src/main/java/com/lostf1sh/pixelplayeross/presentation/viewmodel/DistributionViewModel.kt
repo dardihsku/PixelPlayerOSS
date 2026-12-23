@@ -120,6 +120,7 @@ class DistributionViewModel @Inject constructor(
     fun clearSelection() {
         summaryJob?.cancel()
         _uiState.update { it.copy(selectedItem = null, summary = null, breakdown = null, query = "", results = emptyList()) }
+        loadCurrentSummary()
     }
 
     fun onRangeSelected(range: StatsTimeRange) {
