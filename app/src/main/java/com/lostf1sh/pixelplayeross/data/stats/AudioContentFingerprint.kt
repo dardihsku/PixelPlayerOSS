@@ -37,11 +37,14 @@ internal object AudioContentFingerprint {
             val mimeType = format.getString(MediaFormat.KEY_MIME) ?: return null
             val sampleRate = format.intOrZero(MediaFormat.KEY_SAMPLE_RATE)
             val channelCount = format.intOrZero(MediaFormat.KEY_CHANNEL_COUNT)
-            val durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+            val extractedDurationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                 format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L) / 1_000L
             } else {
                 0L
-            }.takeIf { it > 0L } ?: fallbackDurationMs?.takeIf { it > 0L } ?: return null
+            }
+            val durationMs = extractedDurationMs.takeIf { it > 0L }
+                ?: fallbackDurationMs?.takeIf { it > 0L }
+                ?: return null
 
             val digest = MessageDigest.getInstance("SHA-256")
             digest.update(mimeType.toByteArray(Charsets.UTF_8))
@@ -82,5 +85,5 @@ internal object AudioContentFingerprint {
         if (containsKey(key)) getInteger(key) else 0
 
     private const val SAMPLE_BUFFER_BYTES = 1 shl 20
-    private const val MIN_AUDIO_SAMPLES = 4
+    private const val MIN_AUDIO_SAMPLES = 1
 }
