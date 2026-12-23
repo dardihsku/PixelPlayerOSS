@@ -339,6 +339,7 @@ class ArtistImageRepository @Inject constructor(
                     scaledBitmap.recycle()
                 }
             } catch (e: Exception) {
+                File(context.filesDir, "artist_art_${artistId}.jpg.tmp").delete()
                 Timber.tag(TAG)
                     .e("Failed to save custom artist image for id=$artistId: ${e.message}")
                 null
