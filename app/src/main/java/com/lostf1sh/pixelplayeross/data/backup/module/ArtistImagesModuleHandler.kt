@@ -32,9 +32,14 @@ class ArtistImagesModuleHandler @Inject constructor(
         val entriesByArtist = linkedMapOf<String, ArtistImageBackupEntry>()
         musicDao.getAllArtistsListRaw().forEach { artist ->
             val imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() }
-            val customImageBase64 = artist.customImageUri
-                ?.takeIf { it.isNotBlank() }
-                ?.let { readFileAsBase64(it) }
+            val customImagePath = artist.customImageUri?.takeIf { it.isNotBlank() }
+            val customImageBase64 = customImagePath?.let { path ->
+                readFileAsBase64(path)
+                    ?: throw IllegalStateException(
+                        "Cannot back up the custom artist image for '${artist.name}': " +
+                            "the saved image file is missing or unreadable."
+                    )
+            }
             if (imageUrl != null || customImageBase64 != null) {
                 entriesByArtist[normalizeArtistName(artist.name)] = ArtistImageBackupEntry(
                     artistName = artist.name,
@@ -52,7 +57,15 @@ class ArtistImagesModuleHandler @Inject constructor(
 
     override suspend fun countEntries(): Int = withContext(Dispatchers.IO) {
         val names = musicDao.getAllArtistsListRaw()
-            .filter { !it.imageUrl.isNullOrEmpty() || !it.customImageUri.isNullOrEmpty() }
+            .filter { artist ->
+                val hasDeezerImage = !artist.imageUrl.isNullOrBlank()
+                val hasReadableCustomImage = artist.customImageUri
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { path ->
+                        File(path).let { it.isFile && it.canRead() && it.length() > 0L }
+                    } == true
+                hasDeezerImage || hasReadableCustomImage
+            }
             .map { normalizeArtistName(it.name) }
             .toMutableSet()
         readPendingEntries().forEach { names.add(normalizeArtistName(it.artistName)) }
