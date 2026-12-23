@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import java.time.LocalDate
 
 @HiltViewModel
 class StatsViewModel @Inject constructor(
@@ -39,6 +40,7 @@ class StatsViewModel @Inject constructor(
 
     data class StatsUiState(
         val selectedRange: StatsTimeRange = StatsTimeRange.WEEK,
+        val selectedDate: LocalDate = LocalDate.now(),
         val isLoading: Boolean = true,
         val isRefreshing: Boolean = false,
         val summary: PlaybackStatsSummary? = null,
@@ -75,6 +77,22 @@ class StatsViewModel @Inject constructor(
             updateWeeklyOverview = true
         )
         refreshHomeOverview()
+    }
+
+    fun resetDateToToday() {
+        onDateSelected(LocalDate.now())
+    }
+
+    fun onDateSelected(date: LocalDate) {
+        val safeDate = minOf(date, LocalDate.now())
+        if (safeDate == _uiState.value.selectedDate) return
+        _uiState.update { it.copy(selectedDate = safeDate) }
+        val range = _uiState.value.selectedRange
+        refreshRange(
+            range = range,
+            showLoading = true,
+            updateWeeklyOverview = range == StatsTimeRange.WEEK
+        )
     }
 
     fun onRangeSelected(range: StatsTimeRange) {
@@ -136,6 +154,7 @@ class StatsViewModel @Inject constructor(
         showLoading: Boolean = true,
         updateWeeklyOverview: Boolean = false
     ) {
+        val anchorDate = _uiState.value.selectedDate
         viewModelScope.launch {
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true, isRefreshing = false, selectedRange = range) }
@@ -145,7 +164,7 @@ class StatsViewModel @Inject constructor(
             val summary = runCatching {
                 withContext(dispatchers.io) {
                     val songs = loadSongs()
-                    playbackStatsRepository.loadSummary(range, songs)
+                    playbackStatsRepository.loadSummary(range, songs, anchorDate = anchorDate)
                 }
             }
             summary.getOrNull()?.let { loaded ->

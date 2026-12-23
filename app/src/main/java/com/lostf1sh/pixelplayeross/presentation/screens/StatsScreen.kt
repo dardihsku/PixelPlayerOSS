@@ -162,6 +162,8 @@ import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapStatsCard
 import com.lostf1sh.pixelplayeross.presentation.stats.displayNameRes
+import com.lostf1sh.pixelplayeross.presentation.stats.StatsCalendarModeDialog
+import com.lostf1sh.pixelplayeross.presentation.stats.StatsDatePickerDialog
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.RecapEntryViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.StatsViewModel
@@ -194,7 +196,33 @@ fun StatsScreen(
     recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
 ) {
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { statsViewModel.resetDateToToday() }
+    var showCalendarModeSelector by rememberSaveable { mutableStateOf(false) }
+    var showStatsDatePicker by rememberSaveable { mutableStateOf(false) }
     var showRecapSelector by rememberSaveable { mutableStateOf(false) }
+    if (showCalendarModeSelector) {
+        StatsCalendarModeDialog(
+            onDismiss = { showCalendarModeSelector = false },
+            onStatsClick = {
+                showCalendarModeSelector = false
+                showStatsDatePicker = true
+            },
+            onRecapClick = {
+                showCalendarModeSelector = false
+                showRecapSelector = true
+            }
+        )
+    }
+    if (showStatsDatePicker) {
+        StatsDatePickerDialog(
+            selectedDate = uiState.selectedDate,
+            onDismiss = { showStatsDatePicker = false },
+            onSelect = { date ->
+                showStatsDatePicker = false
+                statsViewModel.onDateSelected(date)
+            }
+        )
+    }
     if (showRecapSelector) {
         com.lostf1sh.pixelplayeross.presentation.recap.RecapPeriodPicker(
             onDismiss = { showRecapSelector = false },
@@ -475,10 +503,10 @@ fun StatsScreen(
                         actions = {
                             FilledIconButton(
                                 modifier = Modifier.padding(end = 8.dp),
-                                onClick = { showRecapSelector = true },
+                                onClick = { showCalendarModeSelector = true },
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface)
                             ) {
-                                Icon(imageVector = Icons.Rounded.DateRange, contentDescription = "Listening recap selector")
+                                Icon(imageVector = Icons.Rounded.DateRange, contentDescription = "Listening stats and recap calendar")
                             }
                             FilledIconButton(
                                 modifier = Modifier

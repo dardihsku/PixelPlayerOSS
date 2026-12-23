@@ -206,7 +206,8 @@ class PlaybackStatsRepository @Inject constructor(
     suspend fun loadSummary(
         range: StatsTimeRange,
         songs: List<Song>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        anchorDate: LocalDate? = null
     ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
         val allEvents = readEvents()
@@ -215,7 +216,8 @@ class PlaybackStatsRepository @Inject constructor(
             songs = songs,
             nowMillis = nowMillis,
             allEvents = allEvents,
-            zoneId = zoneId
+            zoneId = zoneId,
+            anchorDate = anchorDate
         )
     }
 
@@ -226,9 +228,10 @@ class PlaybackStatsRepository @Inject constructor(
         allEvents: List<PlaybackEvent>,
         zoneId: ZoneId = ZoneId.systemDefault(),
         rankingLimit: Int = STATS_RANKING_LIMIT,
-        periodBounds: Pair<Long?, Long>? = null
+        periodBounds: Pair<Long?, Long>? = null,
+        anchorDate: LocalDate? = null
     ): PlaybackStatsSummary {
-        val (startBound, endBound) = periodBounds ?: range.resolveBounds(allEvents, nowMillis, zoneId)
+        val (startBound, endBound) = periodBounds ?: range.resolveBounds(allEvents, nowMillis, zoneId, anchorDate)
         val filteredEvents = clipEvents(allEvents, lowerBound = startBound, upperBound = endBound)
 
         val songMap = songs.associateBy { it.id }
@@ -347,7 +350,7 @@ class PlaybackStatsRepository @Inject constructor(
         val timelineBuckets = createTimelineBuckets(
             range = range,
             zoneId = zoneId,
-            now = Instant.ofEpochMilli(endBound),
+            now = Instant.ofEpochMilli((endBound - 1L).coerceAtLeast(0L)),
             spans = overallSpans,
             fallbackStart = effectiveStart ?: endBound
         )
@@ -948,7 +951,10 @@ class PlaybackStatsRepository @Inject constructor(
                     ?: spans.minOfOrNull { Instant.ofEpochMilli(it.startMillis) }
                     ?: Instant.ofEpochMilli(endBound)
                 val startDate = anchor.atZone(zoneId).toLocalDate()
-                (0 until 7).map { offset -> startDate.plusDays(offset.toLong()) }
+                val lastDate = Instant.ofEpochMilli((endBound - 1L).coerceAtLeast(0L)).atZone(zoneId).toLocalDate()
+                val dayCount = (java.time.temporal.ChronoUnit.DAYS.between(startDate, lastDate) + 1L)
+                    .coerceIn(1L, 7L).toInt()
+                (0 until dayCount).map { offset -> startDate.plusDays(offset.toLong()) }
             }
             else -> totalsByDay.keys.sorted()
         }
@@ -1152,10 +1158,11 @@ class PlaybackStatsRepository @Inject constructor(
     }
 
     private fun createWeekBuckets(zoneId: ZoneId, now: Instant): List<TimelineBucket> {
-        val startOfWeek = now.atZone(zoneId)
-            .toLocalDate()
-            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        return (0 until 7).map { index ->
+        val selectedDay = now.atZone(zoneId).toLocalDate()
+        val startOfWeek = selectedDay.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val dayCount = (java.time.temporal.ChronoUnit.DAYS.between(startOfWeek, selectedDay) + 1L)
+            .coerceIn(1L, 7L).toInt()
+        return (0 until dayCount).map { index ->
             val day = startOfWeek.plusDays(index.toLong())
             val start = day.atStartOfDay(zoneId).toInstant()
             val end = day.plusDays(1).atStartOfDay(zoneId).toInstant()
@@ -1241,8 +1248,25 @@ class PlaybackStatsRepository @Inject constructor(
     private fun StatsTimeRange.resolveBounds(
         events: List<PlaybackEvent>,
         nowMillis: Long,
-        zoneId: ZoneId
+        zoneId: ZoneId,
+        anchorDate: LocalDate? = null
     ): Pair<Long?, Long> {
+        if (anchorDate != null) {
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+            val selectedDate = minOf(anchorDate, today)
+            val startDate = when (this) {
+                StatsTimeRange.DAY -> selectedDate
+                StatsTimeRange.WEEK -> selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                StatsTimeRange.MONTH -> selectedDate.withDayOfMonth(1)
+                StatsTimeRange.YEAR -> selectedDate.withDayOfYear(1)
+                StatsTimeRange.ALL -> null
+            }
+            val start = startDate?.atStartOfDay(zoneId)?.toInstant()?.toEpochMilli()
+                ?: events.minOfOrNull { it.startMillis() }
+            val end = selectedDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+                .coerceAtMost(nowMillis)
+            return start to end
+        }
         val nowInstant = Instant.ofEpochMilli(nowMillis)
         return when (this) {
             StatsTimeRange.DAY -> {
