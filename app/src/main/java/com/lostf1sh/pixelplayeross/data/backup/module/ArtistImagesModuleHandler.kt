@@ -94,17 +94,20 @@ class ArtistImagesModuleHandler @Inject constructor(
 
     override suspend fun rollback(snapshot: String): Unit = withContext(Dispatchers.IO) {
         val entries = parseEntries(snapshot)
-        val snapshotByName = entries.associateBy { normalizeArtistName(it.artistName) }
+        val snapshotByName = entries.groupBy { normalizeArtistName(it.artistName) }
         val matchedNames = mutableSetOf<String>()
         val failedEntries = mutableListOf<ArtistImageBackupEntry>()
 
         musicDao.getAllArtistsListRaw().forEach { artist ->
             val key = normalizeArtistName(artist.name)
-            val entry = snapshotByName[key]
-            if (entry != null) matchedNames.add(key)
-            musicDao.updateArtistImageUrl(artist.id, entry?.imageUrl.orEmpty())
+            val candidates = snapshotByName[key].orEmpty()
+            // A name-only snapshot cannot distinguish duplicate artist rows.
+            if (candidates.size != 1) return@forEach
+            val entry = candidates.single()
+            matchedNames.add(key)
+            musicDao.updateArtistImageUrl(artist.id, entry.imageUrl.takeIf { it.isNotBlank() })
 
-            if (entry?.customImageBase64 != null) {
+            if (entry.customImageBase64 != null) {
                 if (!writeCustomImage(artist.id, entry)) failedEntries.add(entry)
             } else {
                 File(context.filesDir, "artist_art_${artist.id}.jpg").delete()
@@ -113,9 +116,7 @@ class ArtistImagesModuleHandler @Inject constructor(
         }
 
         val unmatched = entries.filter { normalizeArtistName(it.artistName) !in matchedNames }
-        writePendingEntries((unmatched + failedEntries)
-            .associateBy { normalizeArtistName(it.artistName) }
-            .values.toList())
+        writePendingEntries((unmatched + failedEntries).distinct())
     }
 
     private suspend fun applyEntries(
