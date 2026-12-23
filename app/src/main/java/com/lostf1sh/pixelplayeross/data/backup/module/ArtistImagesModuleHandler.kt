@@ -201,18 +201,22 @@ class ArtistImagesModuleHandler @Inject constructor(
 
     private fun writePendingEntries(entries: List<ArtistImageBackupEntry>) {
         if (entries.isEmpty()) {
-            pendingRestoreFile.delete()
+            if (pendingRestoreFile.exists() && !pendingRestoreFile.delete()) {
+                throw IllegalStateException("Unable to clear pending artist image restores")
+            }
             return
         }
+
+        val temp = File(context.filesDir, "$PENDING_RESTORE_FILE.tmp")
         try {
-            val temp = File(context.filesDir, "$PENDING_RESTORE_FILE.tmp")
             temp.writeText(gson.toJson(entries))
             if (!temp.renameTo(pendingRestoreFile)) {
-                pendingRestoreFile.writeText(gson.toJson(entries))
-                temp.delete()
+                throw IllegalStateException("Unable to finalize pending artist image restores")
             }
         } catch (e: Exception) {
+            temp.delete()
             Timber.tag(TAG).w(e, "Failed to save pending artist image restores")
+            throw e
         }
     }
 
