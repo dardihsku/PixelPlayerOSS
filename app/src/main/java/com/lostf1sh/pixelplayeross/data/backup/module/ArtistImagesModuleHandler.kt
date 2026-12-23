@@ -108,15 +108,21 @@ class ArtistImagesModuleHandler @Inject constructor(
     override suspend fun rollback(snapshot: String): Unit = withContext(Dispatchers.IO) {
         val entries = parseEntries(snapshot)
         val snapshotByName = entries.groupBy { normalizeArtistName(it.artistName) }
+        val artistsByName = musicDao.getAllArtistsListRaw()
+            .groupBy { normalizeArtistName(it.name) }
         val matchedNames = mutableSetOf<String>()
         val failedEntries = mutableListOf<ArtistImageBackupEntry>()
 
-        musicDao.getAllArtistsListRaw().forEach { artist ->
-            val key = normalizeArtistName(artist.name)
-            val candidates = snapshotByName[key].orEmpty()
-            // A name-only snapshot cannot distinguish duplicate artist rows.
-            if (candidates.size != 1) return@forEach
-            val entry = candidates.single()
+        entries.forEach { entry ->
+            val key = normalizeArtistName(entry.artistName)
+            val snapshotMatches = snapshotByName[key].orEmpty()
+            val artistMatches = artistsByName[key].orEmpty()
+            // A name-only snapshot cannot distinguish duplicate rows on either side.
+            if (snapshotMatches.size != 1 || artistMatches.size != 1) {
+                return@forEach
+            }
+
+            val artist = artistMatches.single()
             matchedNames.add(key)
             musicDao.updateArtistImageUrl(artist.id, entry.imageUrl.takeIf { it.isNotBlank() })
 
