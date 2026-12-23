@@ -646,6 +646,42 @@ class PlaybackStatsRepository @Inject constructor(
         return totals.map { (year, listenedMs) -> RecapYearTotal(year = year, listenedMs = listenedMs) }
     }
 
+    /**
+     * Builds a history summary for one library item. Artist, album and genre scopes are resolved
+     * from the current Song metadata, so editing a song's tags moves its existing listening
+     * history into the newly assigned artist, album or genre.
+     *
+     * [scope] is one of: song, album, artist, genre. Album accepts an album ID or title.
+     */
+    suspend fun loadScopedSummary(
+        scope: String,
+        value: String,
+        range: StatsTimeRange,
+        songs: List<Song>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
+        val normalizedValue = value.trim()
+        val scopedSongs = when (scope.lowercase(Locale.ROOT)) {
+            "song" -> songs.filter { it.id == normalizedValue }
+            "album" -> songs.filter {
+                it.albumId.toString() == normalizedValue || it.album.equals(normalizedValue, ignoreCase = true)
+            }
+            "artist" -> songs.filter { song ->
+                statsArtistNames(song).any { it.equals(normalizedValue, ignoreCase = true) } ||
+                    song.artistId.toString() == normalizedValue
+            }
+            "genre" -> songs.filter { GenreParser.matches(it.genre, normalizedValue) }
+            else -> emptyList()
+        }
+        buildSummaryFromEvents(
+            range = range,
+            songs = scopedSongs,
+            nowMillis = nowMillis,
+            allEvents = readEvents(),
+            zoneId = ZoneId.systemDefault()
+        )
+    }
+
     suspend fun exportEventsForBackup(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
         readEvents().map { event -> sanitizeEvent(event) }
     }
