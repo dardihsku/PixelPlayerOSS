@@ -2,6 +2,8 @@
 
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import android.app.Activity
+
 import com.lostf1sh.pixelplayeross.presentation.components.albumTitleMarquee
 import com.lostf1sh.pixelplayeross.presentation.components.rememberSwipeToQueue
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
@@ -144,6 +146,7 @@ fun ArtistDetailScreen(
     viewModel: ArtistDetailViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
+    val activity = LocalContext.current as? Activity
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Kept as State and read only by the album list and the expand-all button, so a header tap
     // does not recompose the whole screen.
@@ -362,11 +365,25 @@ fun ArtistDetailScreen(
                         // The bar keeps the image menu on the right.
                         collapsedTitleEndPadding = 88.dp
                     )
+                    val deleteArtistAction = DetailHeroMenuAction(
+                        label = stringResource(R.string.delete_action),
+                        icon = Icons.Rounded.Delete,
+                        onClick = {
+                            activity?.let { currentActivity ->
+                                playerViewModel.deleteSelectedFromDevice(
+                                    activity = currentActivity,
+                                    songs = songs,
+                                    onSelectionFinished = {},
+                                    onComplete = {}
+                                )
+                            }
+                        }
+                    )
                     val artistMenuActions = rememberSongCollectionMenuActions(
                         onAddToPlaylist = { showArtistPlaylistSheet = true },
                         onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
                         onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
-                    )
+                    ).toList().plus(deleteArtistAction).toImmutableList()
                     val songIdsInScope = remember(songs) { songs.mapTo(HashSet()) { it.id } }
                     val currentSongId = stablePlayerState.currentSong?.id
                     val heroPlayState = when {

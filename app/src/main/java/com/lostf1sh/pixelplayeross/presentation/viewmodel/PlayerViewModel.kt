@@ -3790,6 +3790,13 @@ class PlayerViewModel @Inject constructor(
 
             val skippedCount = songs.size - deletableSongs.size
 
+            // Always show the app's own confirmation before Android's MediaStore approval.
+            val confirmed = showMultiDeleteConfirmation(activity, deletableSongs.size)
+            if (!confirmed) {
+                onComplete()
+                return@launch
+            }
+
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 val deleteRequests = withContext(dispatchers.io) {
                     deletableSongs.mapNotNull { song ->
@@ -3824,12 +3831,6 @@ class PlayerViewModel @Inject constructor(
                         return@launch
                     }
                 }
-            }
-
-            val confirmed = showMultiDeleteConfirmation(activity, deletableSongs.size)
-            if (!confirmed) {
-                onComplete()
-                return@launch
             }
 
             var successCount = 0

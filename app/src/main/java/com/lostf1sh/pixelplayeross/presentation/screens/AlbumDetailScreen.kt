@@ -2,6 +2,8 @@
 
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import android.app.Activity
+
 import com.lostf1sh.pixelplayeross.ui.theme.withInterfaceFont
 
 import com.lostf1sh.pixelplayeross.presentation.components.rememberSwipeToQueue
@@ -13,6 +15,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.DetailHeroPinnedActio
 import com.lostf1sh.pixelplayeross.presentation.components.DetailSongsSummary
 import com.lostf1sh.pixelplayeross.presentation.components.HeroPlayState
 import com.lostf1sh.pixelplayeross.presentation.components.MediaDetailHero
+import com.lostf1sh.pixelplayeross.presentation.components.DetailHeroMenuAction
 import com.lostf1sh.pixelplayeross.presentation.components.rememberDetailHeroDock
 import com.lostf1sh.pixelplayeross.presentation.components.rememberSongCollectionMenuActions
 import com.lostf1sh.pixelplayeross.presentation.screens.search.components.GenreTypography
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -81,6 +85,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +143,7 @@ fun AlbumDetailScreen(
     viewModel: AlbumDetailViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
+    val activity = LocalContext.current as? Activity
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val isMiniPlayerVisible by remember {
@@ -271,11 +277,25 @@ fun AlbumDetailScreen(
                         playerViewModel.playPause()
                     }
                 }
+                val deleteAlbumAction = DetailHeroMenuAction(
+                    label = stringResource(R.string.delete_action),
+                    icon = Icons.Rounded.Delete,
+                    onClick = {
+                        activity?.let { currentActivity ->
+                            playerViewModel.deleteSelectedFromDevice(
+                                activity = currentActivity,
+                                songs = songs,
+                                onSelectionFinished = {},
+                                onComplete = {}
+                            )
+                        }
+                    }
+                )
                 val albumMenuActions = rememberSongCollectionMenuActions(
                     onAddToPlaylist = { showAlbumPlaylistSheet = true },
                     onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
                     onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
-                )
+                ).toList().plus(deleteAlbumAction).toImmutableList()
 
                 val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val minTopBarHeight = 64.dp + statusBarHeight
