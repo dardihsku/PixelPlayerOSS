@@ -14,6 +14,7 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.lostf1sh.pixelplayeross.data.backup.module.ArtistImagesModuleHandler
 import com.lostf1sh.pixelplayeross.data.database.AlbumEntity
 import com.lostf1sh.pixelplayeross.data.database.ArtistEntity
 import com.lostf1sh.pixelplayeross.data.database.MusicDao
@@ -127,6 +128,7 @@ constructor(
         private val lyricsRepository: LyricsRepository,
         private val cloudSyncCoordinator: CloudSyncCoordinator,
         private val artistImageRepository: ArtistImageRepository,
+        private val artistImagesModuleHandler: ArtistImagesModuleHandler,
         private val localLibraryChangeTracker: LocalLibraryChangeTracker
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -380,6 +382,15 @@ constructor(
                     }
                     if (!persistLocalScan(indexedSongs, syncPlan.resetExistingLocalData, albumGrouping)) {
                         return@withContext Result.retry()
+                    }
+
+                    // A backup may be restored before the first library scan. Artist rows do
+                    // not exist yet in that case, so retry deferred custom artwork only after
+                    // the scan has committed the artists to the database.
+                    try {
+                        artistImagesModuleHandler.applyPendingRestores()
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed to apply pending artist image restores")
                     }
 
                     if (rescanRequired) {
