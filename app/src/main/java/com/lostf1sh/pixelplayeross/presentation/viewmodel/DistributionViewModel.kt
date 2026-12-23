@@ -6,6 +6,7 @@ import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import com.lostf1sh.pixelplayeross.data.model.SearchResultItem
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
+import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackDistributionBreakdown
 import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.di.DispatcherProvider
@@ -42,6 +43,7 @@ class DistributionViewModel @Inject constructor(
         val selectedItem: SearchEntry? = null,
         val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
         val summary: PlaybackStatsSummary? = null,
+        val breakdown: PlaybackDistributionBreakdown? = null,
         val isSearching: Boolean = false,
         val isLoading: Boolean = false
     )
@@ -56,7 +58,7 @@ class DistributionViewModel @Inject constructor(
     }
 
     fun onQueryChanged(query: String) {
-        _uiState.update { it.copy(query = query, selectedItem = null, summary = null) }
+        _uiState.update { it.copy(query = query, selectedItem = null, summary = null, breakdown = null) }
         searchJob?.cancel()
         if (query.isBlank()) {
             _uiState.update { it.copy(results = emptyList(), isSearching = false) }
@@ -108,7 +110,8 @@ class DistributionViewModel @Inject constructor(
                 query = entry.title,
                 results = emptyList(),
                 isLoading = true,
-                summary = null
+                summary = null,
+                breakdown = null
             )
         }
         loadSelectedSummary()
@@ -116,32 +119,48 @@ class DistributionViewModel @Inject constructor(
 
     fun clearSelection() {
         summaryJob?.cancel()
-        _uiState.update { it.copy(selectedItem = null, summary = null, query = "", results = emptyList()) }
+        _uiState.update { it.copy(selectedItem = null, summary = null, breakdown = null, query = "", results = emptyList()) }
     }
 
     fun onRangeSelected(range: StatsTimeRange) {
         if (_uiState.value.selectedRange == range) return
         _uiState.update { it.copy(selectedRange = range) }
-        if (_uiState.value.selectedItem != null) loadSelectedSummary()
+        loadCurrentSummary()
     }
 
-    private fun loadSelectedSummary() {
-        val item = _uiState.value.selectedItem ?: return
-        val range = _uiState.value.selectedRange
+    private fun loadCurrentSummary() {
         summaryJob?.cancel()
+        val item = _uiState.value.selectedItem
+        val range = _uiState.value.selectedRange
         summaryJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             runCatching {
                 withContext(dispatchers.io) {
                     val songs = musicRepository.getAllSongsOnce()
-                    playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs)
+                    val summary = if (item == null) {
+                        playbackStatsRepository.loadSummary(range, songs)
+                    } else {
+                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs)
+                    }
+                    val breakdown = playbackStatsRepository.loadDistributionBreakdown(
+                        scope = item?.scope,
+                        value = item?.value,
+                        range = range,
+                        songs = songs
+                    )
+                    summary to breakdown
                 }
-            }.onSuccess { summary ->
-                _uiState.update { it.copy(summary = summary, isLoading = false) }
+            }.onSuccess { (summary, breakdown) ->
+                _uiState.update {
+                    it.copy(summary = summary, breakdown = breakdown, isLoading = false)
+                }
             }.onFailure { error ->
-                Timber.e(error, "Failed to load Distribution summary for %s", item?.scope ?: "library")
-                _uiState.update { it.copy(summary = null, isLoading = false) }
+                Timber.e(error, "Failed to load Distribution analytics")
+                _uiState.update {
+                    it.copy(summary = null, breakdown = null, isLoading = false)
+                }
             }
         }
     }
+
 }
