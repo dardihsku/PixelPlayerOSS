@@ -12,13 +12,13 @@ import org.junit.jupiter.api.Test
 class MainNavItemsTest {
 
     @Test
-    fun `navigation shows home search and library in order`() {
+    fun `navigation shows home search library stats and add in order`() {
         assertEquals(
-            listOf(Screen.Home, Screen.Search, Screen.Library),
+            listOf(Screen.Home, Screen.Search, Screen.Library, Screen.Stats, Screen.Add),
             MainNavItems.map { it.screen },
         )
         assertEquals(
-            listOf(R.string.tab_home, R.string.search, R.string.tab_library),
+            listOf(R.string.tab_home, R.string.search, R.string.tab_library, R.string.tab_stats, R.string.tab_add),
             MainNavItems.map { it.labelResId },
         )
     }

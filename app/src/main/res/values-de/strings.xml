@@ -264,4 +264,5 @@
     <string name="musicbrainz_match_score">Übereinstimmung: %1$d %%</string>
     <string name="musicbrainz_applied">MusicBrainz-IDs gespeichert. Fehlendes Jahr und Platzhalternamen wurden ergänzt.</string>
     <string name="cloud_playlist_download">Playlist herunterladen</string>
+    <string name="tab_stats">Statistik</string>
 </resources>

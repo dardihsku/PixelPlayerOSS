@@ -278,4 +278,5 @@
     <string name="musicbrainz_no_results">Nenašly se žádné vhodné nahrávky.</string>
     <string name="musicbrainz_match_score">Spolehlivost shody: %1$d %%</string>
     <string name="musicbrainz_applied">Identifikátory MusicBrainz byly uloženy. Chybějící rok byl doplněn a zástupné názvy nahrazeny.</string>
+    <string name="tab_stats">Statistiky</string>
 </resources>

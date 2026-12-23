@@ -186,6 +186,7 @@ data class BottomNavItem(
     BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
     BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
     BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library),
+    BottomNavItem(R.string.tab_stats, R.drawable.rounded_monitoring_24, R.drawable.rounded_monitoring_24, Screen.Stats),
     BottomNavItem(R.string.tab_add, R.drawable.rounded_add_24, R.drawable.rounded_add_24, Screen.Add)
 )
  
