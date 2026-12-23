@@ -32,6 +32,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import java.time.LocalDate
+import java.time.DayOfWeek
+import java.time.temporal.TemporalAdjusters
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -152,7 +154,17 @@ fun DistributionScreen(
 
             if (breakdown != null) {
                 Text("Listening calendar", style = MaterialTheme.typography.titleMedium)
-                val calendarDays = (0 until 364).map { LocalDate.now().minusDays((363 - it).toLong()) }
+                val today = LocalDate.now()
+                val firstDate = when (state.selectedRange) {
+                    StatsTimeRange.DAY -> today
+                    StatsTimeRange.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    StatsTimeRange.MONTH -> today.withDayOfMonth(1)
+                    StatsTimeRange.YEAR -> today.withDayOfYear(1)
+                    StatsTimeRange.ALL -> today.minusDays(363)
+                }
+                val calendarStart = firstDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val calendarDays = (0..java.time.temporal.ChronoUnit.DAYS.between(calendarStart, today).toInt())
+                    .map { calendarStart.plusDays(it.toLong()) }
                 val durationByDate = breakdown.days.associate { it.date to it.totalDurationMs }
                 val countByDate = breakdown.days.associate { it.date to it.playCount }
                 val maxDaily = (if (usePlayCount) countByDate.values.maxOrNull()?.toLong() else durationByDate.values.maxOrNull())?.coerceAtLeast(1L) ?: 1L
@@ -182,6 +194,30 @@ fun DistributionScreen(
                             )
                         }
                         Text("Last 52 weeks · darker means more listening", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                val busiestHour = breakdown.hours.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val busiestWeekday = breakdown.weekdays.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                if ((busiestHour?.totalDurationMs ?: 0L) > 0L || (busiestWeekday?.totalDurationMs ?: 0L) > 0L) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Listening habits", style = MaterialTheme.typography.titleMedium)
+                            busiestHour?.let {
+                                Text(
+                                    "Most active hour: ${it.hour.toString().padStart(2, '0')}:00 · " +
+                                        if (usePlayCount) "${it.playCount} plays" else formatListeningDurationCompact(it.totalDurationMs),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            busiestWeekday?.let {
+                                Text(
+                                    "Most active day: ${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())} · " +
+                                        if (usePlayCount) "${it.playCount} plays" else formatListeningDurationCompact(it.totalDurationMs),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
                     }
                 }
 
