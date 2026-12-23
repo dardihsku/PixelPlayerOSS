@@ -737,7 +737,7 @@ class PlaybackStatsRepository @Inject constructor(
         }
 
         val fingerprintBySongId = fingerprintCandidates.associateNotNull { song ->
-            AudioContentFingerprint.fromPath(song.path)?.let { song.id to it }
+            AudioContentFingerprint.fromPath(song.path, song.duration)?.let { song.id to it }
         }
         val songIdsByFingerprint = fingerprintBySongId.entries
             .groupBy({ it.value.id }, { it.key })
@@ -788,10 +788,6 @@ class PlaybackStatsRepository @Inject constructor(
     private inline fun <K, V : Any> Iterable<K>.associateNotNull(
         transform: (K) -> Pair<String, V>?
     ): Map<String, V> = mapNotNull(transform).toMap()
-
-    private companion object {
-        const val FINGERPRINT_DURATION_TOLERANCE_MS = 15_000L
-    }
 
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
         if (limit <= 0) return@withContext emptyList()
@@ -1509,6 +1505,7 @@ class PlaybackStatsRepository @Inject constructor(
 
         private const val SEGMENT_JOIN_TOLERANCE_MS = 0L
         private const val MAX_SONG_STATS_COUNT = 100
+        private const val FINGERPRINT_DURATION_TOLERANCE_MS = 15_000L
     }
 }
 

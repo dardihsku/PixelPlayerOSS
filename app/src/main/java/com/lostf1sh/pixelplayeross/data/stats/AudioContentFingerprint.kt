@@ -19,7 +19,7 @@ internal object AudioContentFingerprint {
         val durationMs: Long
     )
 
-    fun fromPath(path: String?): Value? {
+    fun fromPath(path: String?, fallbackDurationMs: Long? = null): Value? {
         if (path.isNullOrBlank()) return null
         val file = File(path)
         if (!file.isFile || !file.canRead()) return null
@@ -45,10 +45,10 @@ internal object AudioContentFingerprint {
             }
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(rawFingerprint.toByteArray(Charsets.UTF_8))
-                .joinToString("") { byte -> "%02x".format(byte) }
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
             Value(
                 id = digest,
-                durationMs = result.sourceDurationMs.takeIf { it > 0L } ?: file.length()
+                durationMs = result.sourceDurationMs.takeIf { it > 0L } ?: fallbackDurationMs?.takeIf { it > 0L } ?: return null
             )
         } catch (_: Throwable) {
             null
