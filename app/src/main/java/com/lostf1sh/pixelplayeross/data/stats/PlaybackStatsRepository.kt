@@ -744,7 +744,7 @@ class PlaybackStatsRepository @Inject constructor(
             val merged = (base + events)
                 .map { event -> sanitizeEvent(event) }
                 .distinctBy { event ->
-                    "${event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}"
+                    "${event.fileIdentity ?: event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}"
                 }
                 .sortedBy { event -> event.timestamp }
                 .toMutableList()
