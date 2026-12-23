@@ -114,7 +114,7 @@ class DistributionViewModel @Inject constructor(
                 breakdown = null
             )
         }
-        loadSelectedSummary()
+        loadCurrentSummary()
     }
 
     fun clearSelection() {
