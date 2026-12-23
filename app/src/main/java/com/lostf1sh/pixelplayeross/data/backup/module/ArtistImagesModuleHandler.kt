@@ -74,7 +74,10 @@ class ArtistImagesModuleHandler @Inject constructor(
                 val hasReadableCustomImage = artist.customImageUri
                     ?.takeIf { it.isNotBlank() }
                     ?.let { path ->
-                        File(path).let { it.isFile && it.canRead() && it.length() > 0L }
+                        File(path).let {
+                            it.isFile && it.canRead() &&
+                                it.length() in 1..MAX_CUSTOM_IMAGE_BYTES.toLong()
+                        }
                     } == true
                 hasDeezerImage || hasReadableCustomImage
             }
