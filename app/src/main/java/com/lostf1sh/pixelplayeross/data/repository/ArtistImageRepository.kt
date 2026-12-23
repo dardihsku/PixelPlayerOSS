@@ -313,8 +313,17 @@ class ArtistImageRepository @Inject constructor(
                 val scaledBitmap = scaleBitmapIfNeeded(bitmap)
                 try {
                     val destFile = File(context.filesDir, "artist_art_${artistId}.jpg")
-                    FileOutputStream(destFile).use { out ->
-                        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    val tempFile = File(context.filesDir, "artist_art_${artistId}.jpg.tmp")
+                    FileOutputStream(tempFile).use { out ->
+                        val compressed = scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                        out.flush()
+                        if (!compressed) {
+                            throw IllegalStateException("Unable to encode custom artist image")
+                        }
+                    }
+                    if (!tempFile.renameTo(destFile)) {
+                        tempFile.delete()
+                        throw IllegalStateException("Unable to save custom artist image")
                     }
 
                     val internalPath = destFile.absolutePath
