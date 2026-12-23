@@ -115,7 +115,7 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues(), reserveMiniPlayerS
                         cornerRadiusBL = 0.dp, smoothnessAsPercentBL = 60,
                         cornerRadiusBR = 0.dp, smoothnessAsPercentBR = 60
                     )
-                ) { SpotifyWebScreen() }
+                ) { SpotifyWebScreen(reserveMiniPlayerSpace = reserveMiniPlayerSpace) }
             }
         }
     }

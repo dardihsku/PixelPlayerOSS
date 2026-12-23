@@ -16,20 +16,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
+import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerBottomSpacer
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun SpotifyWebScreen() {
+fun SpotifyWebScreen(reserveMiniPlayerSpace: Boolean = false) {
     val context = LocalContext.current
     var browser by remember { mutableStateOf<WebView?>(null) }
     var pageUrl by remember { mutableStateOf("https://open.spotify.com/") }
     var canGoBack by remember { mutableStateOf(false) }
     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    val playerClearance = if (reserveMiniPlayerSpace) {
+        MiniPlayerHeight + MiniPlayerBottomSpacer
+    } else 0.dp
 
     BackHandler(enabled = canGoBack) {
         browser?.goBack()
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().imePadding().padding(bottom = playerClearance)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically

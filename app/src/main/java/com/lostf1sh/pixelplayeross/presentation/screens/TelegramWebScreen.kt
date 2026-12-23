@@ -22,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerBottomSpacer
 import androidx.compose.ui.unit.dp
@@ -46,8 +45,9 @@ fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
 
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val playerClearance = if (reserveMiniPlayerSpace && !keyboardVisible) {
+    // Keep the web page clear of the mini player even while the keyboard is open.
+    // The IME inset and player clearance are separate occupied areas.
+    val playerClearance = if (reserveMiniPlayerSpace) {
         MiniPlayerHeight + MiniPlayerBottomSpacer
     } else 0.dp
 
