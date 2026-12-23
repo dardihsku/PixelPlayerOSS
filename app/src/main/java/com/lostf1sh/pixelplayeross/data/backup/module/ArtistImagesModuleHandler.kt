@@ -33,6 +33,7 @@ class ArtistImagesModuleHandler @Inject constructor(
     override suspend fun export(): String = withContext(Dispatchers.IO) {
         val entriesByArtist = linkedMapOf<String, ArtistImageBackupEntry>()
         val allArtists = musicDao.getAllArtistsListRaw()
+        val artistNameCounts = allArtists.groupingBy { normalizeArtistName(it.name) }.eachCount()
         allArtists.forEach { artist ->
             val imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() }
             val customImagePath = artist.customImageUri?.takeIf { it.isNotBlank() }
@@ -45,9 +46,7 @@ class ArtistImagesModuleHandler @Inject constructor(
             }
             if (imageUrl != null || customImageBase64 != null) {
                 val key = normalizeArtistName(artist.name)
-                if (allArtists.count { normalizeArtistName(it.name) == key } != 1 ||
-                    entriesByArtist.containsKey(key)
-                ) {
+                if (artistNameCounts[key] != 1 || entriesByArtist.containsKey(key)) {
                     throw IllegalStateException(
                         "Cannot back up artist images because more than one library artist is named '${artist.name}'. " +
                             "Rename or resolve the duplicate artist entries first."
