@@ -265,4 +265,5 @@
     <string name="musicbrainz_applied">Идентификаторы MusicBrainz сохранены. Отсутствующий год и названия-заглушки были дополнены.</string>
     <string name="cloud_playlist_download">Скачать плейлист</string>
     <string name="tab_stats">Статистика</string>
+    <string name="tab_add">Добавить</string>
 </resources>
