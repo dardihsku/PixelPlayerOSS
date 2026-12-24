@@ -570,39 +570,43 @@ fun StatsScreen(
                         }
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = ScreenGutter),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    val statsTabs = listOf(
+                        "overview" to stringResource(R.string.tab_overview),
+                        "recap" to stringResource(R.string.tab_recap),
+                        "distribution" to stringResource(R.string.tab_distribution),
+                        "history" to stringResource(R.string.tab_history)
+                    )
+                    val selectedStatsTabIndex = statsTabs.indexOfFirst { it.first == selectedStatsTab }.coerceAtLeast(0)
+                    PrimaryScrollableTabRow(
+                        selectedTabIndex = selectedStatsTabIndex,
+                        modifier = Modifier.fillMaxWidth(),
+                        edgePadding = ScreenGutter,
+                        divider = {},
+                        containerColor = Color.Transparent,
+                        indicator = {}
                     ) {
-                        val statsTabs = listOf(
-                            "overview" to stringResource(R.string.tab_overview),
-                            "recap" to stringResource(R.string.tab_recap),
-                            "distribution" to stringResource(R.string.tab_distribution),
-                            "history" to stringResource(R.string.tab_history)
-                        )
-                        statsTabs.forEach { (tab, label) ->
-                            val selected = selectedStatsTab == tab
-                            ToggleButton(
-                                checked = selected,
-                                onCheckedChange = {
+                        statsTabs.forEachIndexed { index, (tab, label) ->
+                            TabAnimation(
+                                index = index,
+                                selectedIndex = selectedStatsTabIndex,
+                                onClick = {
                                     when (tab) {
                                         "recap" -> showRecapSelector = true
                                         "history" -> navController.navigateSafely(Screen.RecentlyPlayed.route)
                                         else -> selectedStatsTab = tab
                                     }
                                 },
-                                colors = ToggleButtonDefaults.colors(
-                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
+                                selectedColor = MaterialTheme.colorScheme.primary,
+                                onSelectedColor = MaterialTheme.colorScheme.onPrimary,
+                                unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                title = label
                             ) {
-                                Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (index == selectedStatsTabIndex) FontWeight.Bold else FontWeight.Medium
+                                )
                             }
                         }
                     }
