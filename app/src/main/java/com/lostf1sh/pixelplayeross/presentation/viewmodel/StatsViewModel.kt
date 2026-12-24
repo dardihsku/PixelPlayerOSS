@@ -60,6 +60,9 @@ class StatsViewModel @Inject constructor(
     /** Only the latest home refresh may publish, so an older result never overwrites a newer one. */
     private var homeOverviewJob: Job? = null
 
+    /** Cancels superseded range loads so stale requests cannot clear a newer loading state. */
+    private var rangeJob: Job? = null
+
     /** The library songs [loadSongs] read for [songIds], the history's played songs at the time. */
     private class PlayedSongs(val songIds: Set<String>, val songs: List<Song>)
 
@@ -154,33 +157,43 @@ class StatsViewModel @Inject constructor(
         showLoading: Boolean = true,
         updateWeeklyOverview: Boolean = false
     ) {
+        rangeJob?.cancel()
         val anchorDate = _uiState.value.selectedDate
-        viewModelScope.launch {
+        rangeJob = viewModelScope.launch {
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true, isRefreshing = false, selectedRange = range) }
             } else {
                 _uiState.update { it.copy(isRefreshing = true, selectedRange = range) }
             }
-            val summary = runCatching {
-                withContext(dispatchers.io) {
+            try {
+                val loaded = withContext(dispatchers.io) {
                     val songs = loadSongs()
                     playbackStatsRepository.loadSummary(range, songs, anchorDate = anchorDate)
                 }
-            }
-            summary.getOrNull()?.let { loaded ->
                 if (updateWeeklyOverview) {
                     _weeklyOverview.value = loaded
                 }
+                _uiState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        summary = loaded,
+                        selectedRange = range
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (throwable: Exception) {
+                Timber.e(throwable, "Failed to load stats for range %s", range)
+                _uiState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        summary = null,
+                        selectedRange = range
+                    )
+                }
             }
-            _uiState.update { current ->
-                current.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    summary = summary.getOrNull(),
-                    selectedRange = range
-                )
-            }
-            summary.exceptionOrNull()?.let { Timber.e(it, "Failed to load stats for range %s", range) }
         }
     }
 
