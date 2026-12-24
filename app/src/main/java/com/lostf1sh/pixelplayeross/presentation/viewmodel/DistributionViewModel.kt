@@ -12,6 +12,7 @@ import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.di.DispatcherProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,8 +72,8 @@ class DistributionViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             delay(180)
             _uiState.update { it.copy(isSearching = true) }
-            runCatching {
-                withContext(dispatchers.io) {
+            try {
+                val entries = withContext(dispatchers.io) {
                     val libraryResults = musicRepository.searchAll(query.trim(), SearchFilterType.ALL).first()
                     val genres = musicRepository.getGenres().first()
                     val entries = buildList {
@@ -96,9 +97,10 @@ class DistributionViewModel @Inject constructor(
                     }
                     entries.distinctBy { "${it.scope}:${it.value}" }
                 }
-            }.onSuccess { entries ->
                 _uiState.update { it.copy(results = entries, isSearching = false) }
-            }.onFailure { error ->
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
                 Timber.e(error, "Failed to search Distribution library")
                 _uiState.update { it.copy(results = emptyList(), isSearching = false) }
             }
@@ -146,8 +148,8 @@ class DistributionViewModel @Inject constructor(
         val range = _uiState.value.selectedRange
         summaryJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            runCatching {
-                withContext(dispatchers.io) {
+            try {
+                val (summary, breakdown) = withContext(dispatchers.io) {
                     val songs = musicRepository.getAllSongsOnce()
                     val summary = if (item == null) {
                         playbackStatsRepository.loadSummary(range, songs)
@@ -162,11 +164,12 @@ class DistributionViewModel @Inject constructor(
                     )
                     summary to breakdown
                 }
-            }.onSuccess { (summary, breakdown) ->
                 _uiState.update {
                     it.copy(summary = summary, breakdown = breakdown, isLoading = false)
                 }
-            }.onFailure { error ->
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
                 Timber.e(error, "Failed to load Distribution analytics")
                 _uiState.update {
                     it.copy(summary = null, breakdown = null, isLoading = false)
