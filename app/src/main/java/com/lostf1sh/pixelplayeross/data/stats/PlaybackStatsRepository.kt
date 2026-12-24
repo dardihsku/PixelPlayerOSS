@@ -779,7 +779,15 @@ class PlaybackStatsRepository @Inject constructor(
     }
 
     suspend fun exportEventsForBackup(songs: List<Song> = emptyList()): List<PlaybackEvent> = withContext(Dispatchers.IO) {
-        val events = if (songs.isEmpty()) readEvents() else reconcileEventsWithSongs(songs, readEvents())
+        val events = if (songs.isEmpty()) {
+            readEvents()
+        } else {
+            reconcileEventsWithSongs(
+                songs = songs,
+                events = readEvents(),
+                generateMissingFingerprints = true
+            )
+        }
         events.map { event -> sanitizeEvent(event) }
     }
 
@@ -789,7 +797,8 @@ class PlaybackStatsRepository @Inject constructor(
      */
     private suspend fun reconcileEventsWithSongs(
         songs: List<Song>,
-        events: List<PlaybackEvent>
+        events: List<PlaybackEvent>,
+        generateMissingFingerprints: Boolean = false
     ): List<PlaybackEvent> {
         if (songs.isEmpty() || events.isEmpty()) return events
 
@@ -800,7 +809,7 @@ class PlaybackStatsRepository @Inject constructor(
         val songIdByIdentity = identityBySongId.entries.associate { (songId, identity) -> identity to songId }
 
         val songsNeedingFingerprint = linkedSetOf<String>()
-        events.forEach { event ->
+        if (generateMissingFingerprints) events.forEach { event ->
             if (event.audioFingerprint == null) {
                 val currentId = event.fileIdentity?.let(songIdByIdentity::get)
                     ?: if (event.fileIdentity == null && songsById.containsKey(event.songId)) event.songId else null
@@ -814,7 +823,7 @@ class PlaybackStatsRepository @Inject constructor(
             .distinct()
 
         val fingerprintCandidates = songs.filter { song ->
-            song.id in songsNeedingFingerprint ||
+            (generateMissingFingerprints && song.id in songsNeedingFingerprint) ||
                 (song.duration > 0L && targetFingerprintDurations.any { duration ->
                     abs(song.duration - duration) <= FINGERPRINT_DURATION_TOLERANCE_MS
                 })
@@ -840,7 +849,11 @@ class PlaybackStatsRepository @Inject constructor(
 
             val resolvedSongId = identitySongId ?: fingerprintSongId ?: legacySongId
             val targetSong = resolvedSongId?.let(songsById::get)
-            val generatedFingerprint = targetSong?.let { fingerprintBySongId[it.id] }
+            val generatedFingerprint = if (generateMissingFingerprints) {
+                targetSong?.let { fingerprintBySongId[it.id] }
+            } else {
+                null
+            }
             val fingerprint = event.audioFingerprint ?: generatedFingerprint?.id
             val fingerprintDuration = event.fingerprintDurationMs
                 ?: generatedFingerprint?.durationMs
