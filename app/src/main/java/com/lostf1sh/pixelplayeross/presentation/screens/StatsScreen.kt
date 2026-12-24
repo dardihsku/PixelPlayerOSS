@@ -438,6 +438,7 @@ fun StatsScreen(
                         item(key = "distribution_content", contentType = "distribution_content") {
                             DistributionScreen(
                                 navController = navController,
+                                playerViewModel = playerViewModel,
                                 embedded = true
                             )
                         }
@@ -453,7 +454,26 @@ fun StatsScreen(
                             )
                         }
                     }
-                    if (summary == null || !summary.hasListeningActivity()) {
+                    if (uiState.loadError && summary == null) {
+                        item(key = "load_error", contentType = "load_error") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = ScreenGutter),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                StatsEmptyState(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    title = "Couldn't load listening stats",
+                                    subtitle = "Something went wrong while reading your listening history. Try again.",
+                                )
+                                TextButton(onClick = statsViewModel::retryStatsLoad) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    } else if (summary == null || !summary.hasListeningActivity()) {
                         item(key = "empty", contentType = "empty") {
                             StatsEmptyState(
                                 icon = Icons.Outlined.GraphicEq,
