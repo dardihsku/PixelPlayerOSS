@@ -417,7 +417,7 @@ fun StatsScreen(
                 .background(MaterialTheme.colorScheme.surface)
                 .nestedScroll(nestedScrollConnection)
         ) {
-            if (uiState.isLoading && summary == null) {
+            if (selectedStatsTab != "distribution" && uiState.isLoading && summary == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContainedLoadingIndicator()
                 }
@@ -584,13 +584,15 @@ fun StatsScreen(
                         }
                     }
 
-                    RangeTabsHeader(
-                        ranges = uiState.availableRanges,
-                        selected = uiState.selectedRange,
-                        onRangeSelected = statsViewModel::onRangeSelected,
-                        indicatorSpacing = tabIndicatorExtraSpacing,
-                        showIndicator = showRangeTabIndicator,
-                    )
+                    if (selectedStatsTab != "distribution") {
+                        RangeTabsHeader(
+                            ranges = uiState.availableRanges,
+                            selected = uiState.selectedRange,
+                            onRangeSelected = statsViewModel::onRangeSelected,
+                            indicatorSpacing = tabIndicatorExtraSpacing,
+                            showIndicator = showRangeTabIndicator,
+                        )
+                    }
                 }
             }
         }
