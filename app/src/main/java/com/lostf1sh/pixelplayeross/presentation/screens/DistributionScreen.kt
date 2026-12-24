@@ -52,8 +52,6 @@ import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopB
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.EnhancedSongListItem
-import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
-import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -150,7 +148,7 @@ fun DistributionScreen(
                         isPlaying = false,
                         isCurrentSong = false,
                         showMoreOptionsButton = false,
-                        onMoreOptionsClick = {},
+                        onMoreOptionsClick = { _ -> },
                         onClick = { viewModel.selectItem(entry) }
                     )
                 }
