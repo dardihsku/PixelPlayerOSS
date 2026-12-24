@@ -46,6 +46,7 @@ import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 @Composable
 fun DistributionScreen(
     navController: NavController,
+    embedded: Boolean = false,
     viewModel: DistributionViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -55,18 +56,21 @@ fun DistributionScreen(
     var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp)
-            .verticalScroll(rememberScrollState()),
+        modifier = if (embedded) {
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+        } else {
+            Modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())
+        },
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        CollapsibleCommonTopBar(
-            title = stringResource(R.string.tab_distribution),
-            collapseFraction = 1f,
-            headerHeight = 62.dp,
-            onBackClick = { navController.popBackStack() }
-        )
+        if (!embedded) {
+            CollapsibleCommonTopBar(
+                title = stringResource(R.string.tab_distribution),
+                collapseFraction = 1f,
+                headerHeight = 62.dp,
+                onBackClick = { navController.popBackStack() }
+            )
+        }
         OutlinedTextField(
             value = state.query,
             onValueChange = viewModel::onQueryChanged,
