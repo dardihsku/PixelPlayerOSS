@@ -265,4 +265,5 @@
     <string name="musicbrainz_applied">MusicBrainz-identifikatorer lagret. Manglende år og plassholdernavn ble supplert.</string>
     <string name="cloud_playlist_download">Last ned spilleliste</string>
     <string name="tab_stats">Statistikk</string>
+    <string name="tab_add">Legg til</string>
 </resources>
