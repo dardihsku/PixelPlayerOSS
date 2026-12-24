@@ -306,7 +306,7 @@ fun StatsScreen(
 
     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
     val tabsHeight = 108.dp
-    val distributionTabsHeight = 56.dp
+    val distributionTabsHeight = 60.dp
     val contentHeaderHeight = if (selectedStatsTab == "distribution") distributionTabsHeight else tabsHeight
     val contentHeaderSpacing = if (selectedStatsTab == "distribution") 12.dp else 20.dp
     val showRangeTabIndicator = false
