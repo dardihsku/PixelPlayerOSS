@@ -46,7 +46,9 @@ class DistributionViewModel @Inject constructor(
         val summary: PlaybackStatsSummary? = null,
         val breakdown: PlaybackDistributionBreakdown? = null,
         val isSearching: Boolean = false,
-        val isLoading: Boolean = false
+        val isLoading: Boolean = false,
+        val selectedFilter: SearchFilterType = SearchFilterType.ALL,
+        val sortAscending: Boolean = true
     )
 
     private val _uiState = MutableStateFlow(UiState())
@@ -101,6 +103,14 @@ class DistributionViewModel @Inject constructor(
                 _uiState.update { it.copy(results = emptyList(), isSearching = false) }
             }
         }
+    }
+
+    fun onFilterChanged(filter: SearchFilterType) {
+        _uiState.update { it.copy(selectedFilter = filter) }
+    }
+
+    fun toggleSortOrder() {
+        _uiState.update { it.copy(sortAscending = !it.sortAscending) }
     }
 
     fun selectItem(entry: SearchEntry) {
