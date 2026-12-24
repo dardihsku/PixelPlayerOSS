@@ -22,13 +22,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
 import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
+import com.lostf1sh.pixelplayeross.data.model.SearchResultItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +49,11 @@ import androidx.navigation.NavController
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
 import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopBar
-import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
-import com.lostf1sh.pixelplayeross.presentation.components.SmartImageListTargetSize
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
+import com.lostf1sh.pixelplayeross.presentation.components.subcomps.EnhancedSongListItem
+import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
+import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +61,7 @@ import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 fun DistributionScreen(
     navController: NavController,
     embedded: Boolean = false,
+    playerViewModel: PlayerViewModel = hiltViewModel(),
     viewModel: DistributionViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -104,6 +107,9 @@ fun DistributionScreen(
         if (state.isSearching) {
             CircularProgressIndicator()
         }
+        if (state.searchError) {
+            Text("Search failed. Please try again.", color = MaterialTheme.colorScheme.error)
+        }
         if (state.query.isNotBlank() && state.results.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -137,34 +143,44 @@ fun DistributionScreen(
             }
             .let { entries -> if (state.sortAscending) entries.sortedBy { it.title.lowercase() } else entries.sortedByDescending { it.title.lowercase() } }
         visibleResults.forEach { entry ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { viewModel.selectItem(entry) },
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (!entry.imageUrl.isNullOrBlank()) {
-                        SmartImage(
-                            model = entry.imageUrl,
-                            contentDescription = entry.title,
-                            targetSize = SmartImageListTargetSize,
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-                        )
-                    } else {
-                        Box(
-                            Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(entry.title, style = MaterialTheme.typography.titleMedium)
-                        Text(entry.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(entry.scope.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
+            when (val result = entry.resultItem) {
+                is SearchResultItem.SongItem -> {
+                    EnhancedSongListItem(
+                        song = result.song,
+                        isPlaying = false,
+                        isCurrentSong = false,
+                        showMoreOptionsButton = false,
+                        onMoreOptionsClick = {},
+                        onClick = { viewModel.selectItem(entry) }
+                    )
+                }
+                is SearchResultItem.AlbumItem -> {
+                    SearchResultAlbumItem(
+                        album = result.album,
+                        onOpenClick = { viewModel.selectItem(entry) },
+                        onPlayClick = { playerViewModel.playAlbum(result.album) }
+                    )
+                }
+                is SearchResultItem.ArtistItem -> {
+                    SearchResultArtistItem(
+                        artist = result.artist,
+                        onOpenClick = { viewModel.selectItem(entry) },
+                        onPlayClick = { playerViewModel.playArtist(result.artist) }
+                    )
+                }
+                else -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { viewModel.selectItem(entry) },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                            Text(entry.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -200,6 +216,11 @@ fun DistributionScreen(
 
         if (state.isLoading) {
             CircularProgressIndicator()
+        } else if (state.loadError) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Couldn't load this listening data.", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = viewModel::retryCurrentSummary) { Text("Retry") }
+            }
         } else if (summary != null && summary.hasListeningActivity()) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
