@@ -36,7 +36,8 @@ class DistributionViewModel @Inject constructor(
         val value: String,
         val title: String,
         val subtitle: String,
-        val imageUrl: String? = null
+        val imageUrl: String? = null,
+        val resultItem: SearchResultItem? = null
     )
 
     data class UiState(
@@ -48,6 +49,7 @@ class DistributionViewModel @Inject constructor(
         val breakdown: PlaybackDistributionBreakdown? = null,
         val isSearching: Boolean = false,
         val isLoading: Boolean = false,
+        val loadError: Boolean = false,
         val selectedFilter: SearchFilterType = SearchFilterType.ALL,
         val sortAscending: Boolean = true
     )
@@ -80,13 +82,13 @@ class DistributionViewModel @Inject constructor(
                         libraryResults.forEach { item ->
                             when (item) {
                                 is SearchResultItem.SongItem -> add(
-                                    SearchEntry("song", item.song.id, item.song.title, item.song.displayArtist, item.song.albumArtUriString)
+                                    SearchEntry("song", item.song.id, item.song.title, item.song.displayArtist, item.song.albumArtUriString, item)
                                 )
                                 is SearchResultItem.AlbumItem -> add(
-                                    SearchEntry("album", item.album.id.toString(), item.album.title, item.album.artist, item.album.albumArtUriString)
+                                    SearchEntry("album", item.album.id.toString(), item.album.title, item.album.artist, item.album.albumArtUriString, item)
                                 )
                                 is SearchResultItem.ArtistItem -> add(
-                                    SearchEntry("artist", item.artist.id.toString(), item.artist.name, "${item.artist.songCount} songs", item.artist.effectiveImageUrl)
+                                    SearchEntry("artist", item.artist.id.toString(), item.artist.name, "${item.artist.songCount} songs", item.artist.effectiveImageUrl, item)
                                 )
                                 is SearchResultItem.PlaylistItem -> Unit
                             }
@@ -147,7 +149,7 @@ class DistributionViewModel @Inject constructor(
         val item = _uiState.value.selectedItem
         val range = _uiState.value.selectedRange
         summaryJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, loadError = false) }
             try {
                 val (summary, breakdown) = withContext(dispatchers.io) {
                     val songs = musicRepository.getAllSongsOnce()
@@ -165,14 +167,14 @@ class DistributionViewModel @Inject constructor(
                     summary to breakdown
                 }
                 _uiState.update {
-                    it.copy(summary = summary, breakdown = breakdown, isLoading = false)
+                    it.copy(summary = summary, breakdown = breakdown, isLoading = false, loadError = false)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 Timber.e(error, "Failed to load Distribution analytics")
                 _uiState.update {
-                    it.copy(summary = null, breakdown = null, isLoading = false)
+                    it.copy(summary = null, breakdown = null, isLoading = false, loadError = true)
                 }
             }
         }
