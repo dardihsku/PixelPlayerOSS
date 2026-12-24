@@ -265,4 +265,5 @@
     <string name="musicbrainz_applied">Identificadores de MusicBrainz guardados. Se completaron el año que faltaba y los nombres provisionales.</string>
     <string name="cloud_playlist_download">Descargar lista de reproducción</string>
     <string name="tab_stats">Estadísticas</string>
+    <string name="tab_add">Añadir</string>
 </resources>
