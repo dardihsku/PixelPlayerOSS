@@ -265,4 +265,5 @@
     <string name="musicbrainz_match_score">Eşleşme güveni: %%%1$d</string>
     <string name="musicbrainz_applied">MusicBrainz tanımlayıcıları kaydedildi. Eksik yıl ve yer tutucu adlar tamamlandı.</string>
     <string name="tab_stats">İstatistikler</string>
+    <string name="tab_add">Ekle</string>
 </resources>
