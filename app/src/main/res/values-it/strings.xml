@@ -265,4 +265,5 @@
     <string name="musicbrainz_applied">Identificatori MusicBrainz salvati. Sono stati integrati l\'anno mancante e i nomi segnaposto.</string>
     <string name="cloud_playlist_download">Scarica playlist</string>
     <string name="tab_stats">Statistiche</string>
+    <string name="tab_add">Aggiungi</string>
 </resources>
