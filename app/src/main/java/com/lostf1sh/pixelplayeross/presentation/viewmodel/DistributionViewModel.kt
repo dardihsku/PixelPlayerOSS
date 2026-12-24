@@ -157,7 +157,15 @@ class DistributionViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, loadError = false) }
             try {
                 val (summary, breakdown) = withContext(dispatchers.io) {
-                    val songs = musicRepository.getAllSongsOnce()
+                    // Distribution only needs songs that have recorded plays. Loading the
+                    // entire library for every range change made this screen unnecessarily slow
+                    // on large music collections.
+                    val playedSongIds = playbackStatsRepository.loadPlayedSongIds()
+                    val songs = if (playedSongIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        musicRepository.getSongsByIdsOnce(playedSongIds)
+                    }
                     val summary = if (item == null) {
                         playbackStatsRepository.loadSummary(range, songs)
                     } else {
