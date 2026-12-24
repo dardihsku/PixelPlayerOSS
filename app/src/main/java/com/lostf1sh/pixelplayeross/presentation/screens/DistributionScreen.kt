@@ -18,6 +18,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.SearchBarDefaults
@@ -99,7 +101,39 @@ fun DistributionScreen(
         if (state.isSearching) {
             CircularProgressIndicator()
         }
-        state.results.forEach { entry ->
+        if (state.query.isNotBlank() && state.results.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                listOf(
+                    SearchFilterType.ALL to "All",
+                    SearchFilterType.SONGS to "Songs",
+                    SearchFilterType.ALBUMS to "Albums",
+                    SearchFilterType.ARTISTS to "Artists"
+                ).forEach { (filter, label) ->
+                    FilterChip(
+                        selected = state.selectedFilter == filter,
+                        onClick = { viewModel.onFilterChanged(filter) },
+                        label = { Text(label) }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = viewModel::toggleSortOrder) {
+                    Text(if (state.sortAscending) "A–Z" else "Z–A")
+                }
+            }
+        }
+        val visibleResults = state.results
+            .filter { entry ->
+                state.selectedFilter == SearchFilterType.ALL ||
+                    (state.selectedFilter == SearchFilterType.SONGS && entry.scope == "song") ||
+                    (state.selectedFilter == SearchFilterType.ALBUMS && entry.scope == "album") ||
+                    (state.selectedFilter == SearchFilterType.ARTISTS && entry.scope == "artist")
+            }
+            .let { entries -> if (state.sortAscending) entries.sortedBy { it.title.lowercase() } else entries.sortedByDescending { it.title.lowercase() } }
+        visibleResults.forEach { entry ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
