@@ -38,7 +38,7 @@ internal object RecapSchedule {
      * counts as the whole year, so the seasonal recap is not labelled "so far".
      */
     fun isSoFar(year: Int, today: LocalDate): Boolean =
-        year == today.year
+        year == today.year && today.month != Month.DECEMBER
 
     /** Whether [year] has enough listening in [totals] for a recap. */
     fun hasEnoughListening(year: Int, totals: List<RecapYearTotal>): Boolean =
@@ -47,10 +47,13 @@ internal object RecapSchedule {
     /** All years with recorded listening, including the current year. */
     fun statsEntries(today: LocalDate, totals: List<RecapYearTotal>): List<RecapEntry> {
         return totals
-            .filter { it.listenedMs > 0L }
+            .asSequence()
+            .filter { it.listenedMs >= MIN_RECAP_LISTENING_MS }
             .map { it.year }
             .distinct()
+            .filter { it >= today.year - 1 }
             .sortedDescending()
             .map { RecapEntry(year = it, isSoFar = isSoFar(it, today)) }
+            .toList()
     }
 }
