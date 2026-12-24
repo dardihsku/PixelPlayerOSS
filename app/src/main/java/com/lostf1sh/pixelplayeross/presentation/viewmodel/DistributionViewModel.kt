@@ -34,7 +34,8 @@ class DistributionViewModel @Inject constructor(
         val scope: String,
         val value: String,
         val title: String,
-        val subtitle: String
+        val subtitle: String,
+        val imageUrl: String? = null
     )
 
     data class UiState(
@@ -76,13 +77,13 @@ class DistributionViewModel @Inject constructor(
                         libraryResults.forEach { item ->
                             when (item) {
                                 is SearchResultItem.SongItem -> add(
-                                    SearchEntry("song", item.song.id, item.song.title, item.song.displayArtist)
+                                    SearchEntry("song", item.song.id, item.song.title, item.song.displayArtist, item.song.albumArtUriString)
                                 )
                                 is SearchResultItem.AlbumItem -> add(
-                                    SearchEntry("album", item.album.id.toString(), item.album.title, item.album.artist)
+                                    SearchEntry("album", item.album.id.toString(), item.album.title, item.album.artist, item.album.albumArtUriString)
                                 )
                                 is SearchResultItem.ArtistItem -> add(
-                                    SearchEntry("artist", item.artist.id.toString(), item.artist.name, "${item.artist.songCount} songs")
+                                    SearchEntry("artist", item.artist.id.toString(), item.artist.name, "${item.artist.songCount} songs", item.artist.effectiveImageUrl)
                                 )
                                 is SearchResultItem.PlaylistItem -> Unit
                             }
