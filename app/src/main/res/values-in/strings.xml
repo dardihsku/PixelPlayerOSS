@@ -265,4 +265,5 @@
     <string name="musicbrainz_applied">ID MusicBrainz disimpan. Tahun yang hilang dan nama placeholder telah dilengkapi.</string>
     <string name="cloud_playlist_download">Unduh playlist</string>
     <string name="tab_stats">Statistik</string>
+    <string name="tab_add">Tambah</string>
 </resources>
