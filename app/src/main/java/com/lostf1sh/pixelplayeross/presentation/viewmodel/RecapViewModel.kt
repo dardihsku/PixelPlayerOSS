@@ -83,7 +83,7 @@ class RecapViewModel @Inject constructor(
     private suspend fun load() {
         val songs = withContext(dispatchers.io) { musicRepository.getAllSongsOnce() }
         val recap = playbackStatsRepository.loadPeriodRecap(period, songs)
-        if (recap == null || recap.summary.totalDurationMs <= 0L) {
+        if (recap == null || recap.summary.totalDurationMs < RecapSchedule.MIN_RECAP_LISTENING_MS) {
             _uiState.value = RecapUiState.NotEnoughData(year, periodLabel)
             return
         }
