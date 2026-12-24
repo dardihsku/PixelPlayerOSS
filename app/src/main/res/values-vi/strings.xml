@@ -265,4 +265,5 @@
     <string name="musicbrainz_match_score">Độ khớp: %1$d%%</string>
     <string name="musicbrainz_applied">Đã lưu mã định danh MusicBrainz. Đã bổ sung năm còn thiếu và tên bài hát.</string>
     <string name="tab_stats">Thống kê</string>
+    <string name="tab_add">Thêm</string>
 </resources>
