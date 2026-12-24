@@ -57,8 +57,9 @@ class PlaybackStatsRepositoryRecapTest {
     fun `buildRecapFromEvents clips a play spanning new year to the recap year`() {
         val events = listOf(play("song-1", LocalDateTime.of(2025, 12, 31, 23, 50), minutes(20)))
 
-        val endingYear = recap(2025, events)!!
-        val newYear = recap(2026, events)!!
+        val songs = listOf(song("song-1"))
+        val endingYear = recap(2025, events, songs = songs)!!
+        val newYear = recap(2026, events, songs = songs)!!
 
         // The ending year runs up to and including its last millisecond.
         assertThat(endingYear.summary.totalDurationMs).isAtLeast(minutes(10) - 1)
