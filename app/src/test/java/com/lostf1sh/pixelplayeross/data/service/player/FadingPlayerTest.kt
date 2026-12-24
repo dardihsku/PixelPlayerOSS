@@ -46,8 +46,9 @@ class FadingPlayerTest {
         var playWhenReady: Boolean = isPlaying
     )
 
-    private fun innerPlayer(state: InnerState): Player =
+    private fun innerPlayer(state: InnerState, currentPosition: Long = 0L): Player =
         mockk<Player>(relaxed = true).also { player ->
+            every { player.currentPosition } returns currentPosition
             every { player.volume } answers { state.volume }
             every { player.setVolume(any()) } answers { state.volume = firstArg() }
             every { player.isPlaying } answers { state.isPlaying }
@@ -62,7 +63,7 @@ class FadingPlayerTest {
     fun `pause once the play fade is audible ramps down from there and keeps the full volume`() =
         runTest(dispatcher) {
             val state = InnerState(volume = 0.8f, isPlaying = false)
-            val player = FadingPlayer(innerPlayer(state), TestScope(dispatcher))
+            val player = FadingPlayer(innerPlayer(state, currentPosition = 2_000L), TestScope(dispatcher))
 
             player.play()
             advanceTimeBy(200)
