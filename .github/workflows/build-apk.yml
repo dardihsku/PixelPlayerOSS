@@ -1,5 +1,9 @@
 name: Build APKs (fork)
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, telegram-integration, telegram-webview, artist-image-restore]
