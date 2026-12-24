@@ -11,6 +11,7 @@ import com.lostf1sh.pixelplayeross.data.repository.ArtistImageRepository
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackEvent
+import com.lostf1sh.pixelplayeross.data.stats.RecapPeriod
 import com.lostf1sh.pixelplayeross.di.DispatcherProvider
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapSlide
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapUiModel
@@ -55,9 +56,9 @@ class RecapViewModelTest {
     private var events: List<PlaybackEvent> = emptyList()
 
     private val playbackStatsRepository = mockk<PlaybackStatsRepository> {
-        coEvery { loadRecap(any(), any(), any()) } coAnswers {
-            recapBuilder.buildRecapFromEvents(
-                year = firstArg(),
+        coEvery { loadPeriodRecap(any(), any(), any()) } coAnswers {
+            recapBuilder.buildPeriodRecapFromEvents(
+                period = firstArg<RecapPeriod>(),
                 songs = secondArg(),
                 nowMillis = millis(now),
                 allEvents = events,
