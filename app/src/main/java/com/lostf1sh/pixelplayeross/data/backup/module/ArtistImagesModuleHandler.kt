@@ -130,7 +130,7 @@ class ArtistImagesModuleHandler @Inject constructor(
 
             val artist = artistMatches.single()
             matchedNames.add(key)
-            musicDao.updateArtistImageUrl(artist.id, entry.imageUrl.takeIf { it.isNotBlank() })
+            musicDao.updateArtistImageUrl(artist.id, entry.imageUrl)
 
             if (entry.customImageBase64 != null) {
                 if (!writeCustomImage(artist.id, entry)) failedEntries.add(entry)
@@ -163,7 +163,7 @@ class ArtistImagesModuleHandler @Inject constructor(
             // Restoring this module replaces the artist's saved image choices.
             // An empty URL or absent custom image means that source was not present
             // in the backup, so clear stale data left by the current installation.
-            musicDao.updateArtistImageUrl(artistId, entry.imageUrl.takeIf { it.isNotBlank() })
+            musicDao.updateArtistImageUrl(artistId, entry.imageUrl)
 
             if (entry.customImageBase64 != null) {
                 if (!writeCustomImage(artistId, entry)) {
