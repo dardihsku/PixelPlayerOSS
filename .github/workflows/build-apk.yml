@@ -2,7 +2,7 @@ name: Build APKs (fork)
 
 on:
   push:
-    branches: [main, telegram-integration, telegram-webview]
+    branches: [main, telegram-integration, telegram-webview, artist-image-restore]
     paths-ignore:
       - '**.md'
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --tests 'com.lostf1sh.pixelplayeross.presentation.screens.TelegramWebDownloadCoordinatorTest' :app:assembleDebug -Ppixelplayer.enableAbiSplits=false --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug -Ppixelplayer.enableAbiSplits=false --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: PixelPlayerOSS-debug
