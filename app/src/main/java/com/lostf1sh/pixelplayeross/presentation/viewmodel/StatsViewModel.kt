@@ -43,6 +43,7 @@ class StatsViewModel @Inject constructor(
         val selectedDate: LocalDate = LocalDate.now(),
         val isLoading: Boolean = true,
         val isRefreshing: Boolean = false,
+        val loadError: Boolean = false,
         val summary: PlaybackStatsSummary? = null,
         val availableRanges: ImmutableList<StatsTimeRange> = StatsTimeRange.entries.toImmutableList()
     )
@@ -161,9 +162,9 @@ class StatsViewModel @Inject constructor(
         val anchorDate = _uiState.value.selectedDate
         rangeJob = viewModelScope.launch {
             if (showLoading) {
-                _uiState.update { it.copy(isLoading = true, isRefreshing = false, selectedRange = range) }
+                _uiState.update { it.copy(isLoading = true, isRefreshing = false, loadError = false, selectedRange = range) }
             } else {
-                _uiState.update { it.copy(isRefreshing = true, selectedRange = range) }
+                _uiState.update { it.copy(isRefreshing = true, loadError = false, selectedRange = range) }
             }
             try {
                 val loaded = withContext(dispatchers.io) {
@@ -177,6 +178,7 @@ class StatsViewModel @Inject constructor(
                     current.copy(
                         isLoading = false,
                         isRefreshing = false,
+                        loadError = false,
                         summary = loaded,
                         selectedRange = range
                     )
@@ -189,6 +191,7 @@ class StatsViewModel @Inject constructor(
                     current.copy(
                         isLoading = false,
                         isRefreshing = false,
+                        loadError = true,
                         summary = null,
                         selectedRange = range
                     )
@@ -214,6 +217,15 @@ class StatsViewModel @Inject constructor(
                     refreshHomeOverview()
                 }
         }
+    }
+
+    fun retryStatsLoad() {
+        val range = _uiState.value.selectedRange
+        refreshRange(
+            range = range,
+            showLoading = true,
+            updateWeeklyOverview = range == StatsTimeRange.WEEK
+        )
     }
 
     fun requestStatsRefresh() {
