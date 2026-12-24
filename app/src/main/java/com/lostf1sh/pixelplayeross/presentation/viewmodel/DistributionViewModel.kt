@@ -48,6 +48,7 @@ class DistributionViewModel @Inject constructor(
         val summary: PlaybackStatsSummary? = null,
         val breakdown: PlaybackDistributionBreakdown? = null,
         val isSearching: Boolean = false,
+        val searchError: Boolean = false,
         val isLoading: Boolean = false,
         val loadError: Boolean = false,
         val selectedFilter: SearchFilterType = SearchFilterType.ALL,
@@ -64,10 +65,10 @@ class DistributionViewModel @Inject constructor(
     }
 
     fun onQueryChanged(query: String) {
-        _uiState.update { it.copy(query = query, selectedItem = null, summary = null, breakdown = null) }
+        _uiState.update { it.copy(query = query, selectedItem = null, summary = null, breakdown = null, searchError = false) }
         searchJob?.cancel()
         if (query.isBlank()) {
-            _uiState.update { it.copy(results = emptyList(), isSearching = false) }
+            _uiState.update { it.copy(results = emptyList(), isSearching = false, searchError = false) }
             loadCurrentSummary()
             return
         }
@@ -104,7 +105,7 @@ class DistributionViewModel @Inject constructor(
                 throw cancellation
             } catch (error: Exception) {
                 Timber.e(error, "Failed to search Distribution library")
-                _uiState.update { it.copy(results = emptyList(), isSearching = false) }
+                _uiState.update { it.copy(results = emptyList(), isSearching = false, searchError = true) }
             }
         }
     }
@@ -129,6 +130,10 @@ class DistributionViewModel @Inject constructor(
                 breakdown = null
             )
         }
+        loadCurrentSummary()
+    }
+
+    fun retryCurrentSummary() {
         loadCurrentSummary()
     }
 
