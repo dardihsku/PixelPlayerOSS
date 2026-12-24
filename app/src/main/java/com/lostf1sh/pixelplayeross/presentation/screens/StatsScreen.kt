@@ -306,6 +306,9 @@ fun StatsScreen(
 
     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
     val tabsHeight = 108.dp
+    val distributionTabsHeight = 56.dp
+    val contentHeaderHeight = if (selectedStatsTab == "distribution") distributionTabsHeight else tabsHeight
+    val contentHeaderSpacing = if (selectedStatsTab == "distribution") 12.dp else 20.dp
     val showRangeTabIndicator = false
     val tabIndicatorExtraSpacing = if (showRangeTabIndicator) 8.dp else 0.dp
     val tabContentSpacing = 20.dp
@@ -407,7 +410,7 @@ fun StatsScreen(
                 isRefreshing = isPullRefreshAnimating,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + 4.dp)
+                    .padding(top = currentTopBarHeightDp + contentHeaderHeight + tabIndicatorExtraSpacing + 4.dp)
             )
         }
     ) {
@@ -426,7 +429,7 @@ fun StatsScreen(
                     state = lazyListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing,
+                        top = currentTopBarHeightDp + contentHeaderHeight + tabIndicatorExtraSpacing + contentHeaderSpacing,
                         bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
