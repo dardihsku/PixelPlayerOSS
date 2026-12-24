@@ -18,6 +18,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
 import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.SmartImageListTargetS
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DistributionScreen(
     navController: NavController,
