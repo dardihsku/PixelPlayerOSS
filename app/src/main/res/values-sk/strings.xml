@@ -280,4 +280,5 @@
     <string name="musicbrainz_match_score">Miera zhody: %1$d %%</string>
     <string name="musicbrainz_applied">Identifikátory MusicBrainz sa uložili. Chýbajúci rok sa doplnil a zástupné názvy sa nahradili.</string>
     <string name="tab_stats">Štatistiky</string>
+    <string name="tab_add">Pridať</string>
 </resources>
