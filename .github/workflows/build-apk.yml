@@ -2,7 +2,7 @@ name: Build APKs (fork)
 
 on:
   push:
-    branches: [main, telegram-integration, telegram-webview, artist-image-restore]
+    branches: [main, telegram-integration, telegram-webview]
     paths-ignore:
       - '**.md'
   workflow_dispatch:
@@ -28,9 +28,19 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug -Ppixelplayer.enableAbiSplits=false --no-daemon
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: PixelPlayerOSS-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PixelPlayerOSS-debug-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/**
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: ignore
 
   release:
     name: Release APK (faster, self-signed)
