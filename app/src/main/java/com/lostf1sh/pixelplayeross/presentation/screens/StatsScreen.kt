@@ -211,6 +211,7 @@ fun StatsScreen(
     var showCalendarModeSelector by rememberSaveable { mutableStateOf(false) }
     var showStatsDatePicker by rememberSaveable { mutableStateOf(false) }
     var showRecapSelector by rememberSaveable { mutableStateOf(false) }
+    var selectedStatsTab by rememberSaveable { mutableStateOf("overview") }
     if (showCalendarModeSelector) {
         StatsCalendarModeDialog(
             onDismiss = { showCalendarModeSelector = false },
@@ -430,6 +431,14 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
                 ) {
+                    if (selectedStatsTab == "distribution") {
+                        item(key = "distribution_content", contentType = "distribution_content") {
+                            DistributionScreen(
+                                navController = navController,
+                                embedded = true
+                            )
+                        }
+                    } else {
                     if (hasRecapEntries) {
                         item(key = "recap_entry", contentType = "recap_entry") {
                             RecapStatsCard(
@@ -488,6 +497,7 @@ fun StatsScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
@@ -542,24 +552,35 @@ fun StatsScreen(
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = ScreenGutter),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { }) {
-                            Text(stringResource(R.string.tab_overview))
-                        }
-                        TextButton(onClick = { showRecapSelector = true }) {
-                            Text(stringResource(R.string.tab_recap))
-                        }
-                        TextButton(onClick = {
-                            navController.navigateSafely(Screen.Distribution.route)
-                        }) {
-                            Text(stringResource(R.string.tab_distribution))
-                        }
-                        TextButton(onClick = {
-                            navController.navigateSafely(Screen.RecentlyPlayed.route)
-                        }) {
-                            Text(stringResource(R.string.tab_history))
+                        val statsTabs = listOf(
+                            "overview" to stringResource(R.string.tab_overview),
+                            "recap" to stringResource(R.string.tab_recap),
+                            "distribution" to stringResource(R.string.tab_distribution),
+                            "history" to stringResource(R.string.tab_history)
+                        )
+                        statsTabs.forEach { (tab, label) ->
+                            val selected = selectedStatsTab == tab
+                            ToggleButton(
+                                checked = selected,
+                                onCheckedChange = {
+                                    when (tab) {
+                                        "recap" -> showRecapSelector = true
+                                        "history" -> navController.navigateSafely(Screen.RecentlyPlayed.route)
+                                        else -> selectedStatsTab = tab
+                                    }
+                                },
+                                colors = ToggleButtonDefaults.colors(
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            ) {
+                                Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                            }
                         }
                     }
 
