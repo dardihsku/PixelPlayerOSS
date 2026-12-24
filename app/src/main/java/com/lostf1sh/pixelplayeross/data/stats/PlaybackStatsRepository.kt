@@ -623,7 +623,10 @@ class PlaybackStatsRepository @Inject constructor(
 
         return ListeningRecap(
             year = year,
-            isYearComplete = !period.isOngoing(Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()),
+            isYearComplete = run {
+                val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+                !period.isOngoing(today) || (period.type == RecapPeriodType.YEAR && today.month == java.time.Month.DECEMBER)
+            },
             summary = summary,
             daysInRange = if (bounds.first == null) 1 else java.time.temporal.ChronoUnit.DAYS.between(period.startDate!!, Instant.ofEpochMilli(bounds.second - 1).atZone(zoneId).toLocalDate()).toInt() + 1,
             uniqueArtists = uniqueArtists,
@@ -1383,9 +1386,8 @@ class PlaybackStatsRepository @Inject constructor(
     private fun createWeekBuckets(zoneId: ZoneId, now: Instant): List<TimelineBucket> {
         val selectedDay = now.atZone(zoneId).toLocalDate()
         val startOfWeek = selectedDay.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val dayCount = (java.time.temporal.ChronoUnit.DAYS.between(startOfWeek, selectedDay) + 1L)
-            .coerceIn(1L, 7L).toInt()
-        return (0 until dayCount).map { index ->
+        // Always expose the full Monday-to-Sunday week, including days after today.
+        return (0 until 7).map { index ->
             val day = startOfWeek.plusDays(index.toLong())
             val start = day.atStartOfDay(zoneId).toInstant()
             val end = day.plusDays(1).atStartOfDay(zoneId).toInstant()
