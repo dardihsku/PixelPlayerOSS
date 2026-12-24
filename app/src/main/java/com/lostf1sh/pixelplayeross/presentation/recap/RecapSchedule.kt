@@ -51,8 +51,10 @@ internal object RecapSchedule {
             .filter { it.listenedMs >= MIN_RECAP_LISTENING_MS }
             .map { it.year }
             .distinct()
-            .filter { it >= today.year - 1 }
-            .sortedDescending()
+            .filter { it in (today.year - 1)..today.year }
+            .let { years ->
+                if (today.month == Month.DECEMBER) years.sortedDescending() else years.sorted()
+            }
             .map { RecapEntry(year = it, isSoFar = isSoFar(it, today)) }
             .toList()
     }
