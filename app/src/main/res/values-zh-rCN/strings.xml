@@ -285,4 +285,5 @@
     <string name="musicbrainz_applied">已保存 MusicBrainz 标识符，并补全了缺失的年份和占位名称。</string>
     <string name="cloud_playlist_download">下载歌单</string>
     <string name="tab_stats">统计</string>
+    <string name="tab_add">添加</string>
 </resources>
