@@ -265,4 +265,5 @@
     <string name="musicbrainz_applied">Identifiants MusicBrainz enregistrés. L\'année manquante et les noms génériques ont été complétés.</string>
     <string name="cloud_playlist_download">Télécharger la playlist</string>
     <string name="tab_stats">Stats</string>
+    <string name="tab_add">Ajouter</string>
 </resources>
