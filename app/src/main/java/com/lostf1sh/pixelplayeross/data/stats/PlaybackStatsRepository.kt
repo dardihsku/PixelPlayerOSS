@@ -257,8 +257,8 @@ class PlaybackStatsRepository @Inject constructor(
 
         val songMap = songs.associateBy { it.id }
         val firstPlayBySong = allEvents.groupBy { it.songId }.mapValues { (_, events) -> events.minOf { it.timestamp } }
-        val newSongIds = firstPlayBySong.filter { (_, firstPlayedAt) ->
-            (startBound == null || firstPlayedAt >= startBound) && firstPlayedAt < endBound && songMap.containsKey(it.key)
+        val newSongIds = firstPlayBySong.filter { (songId, firstPlayedAt) ->
+            (startBound == null || firstPlayedAt >= startBound) && firstPlayedAt < endBound && songMap.containsKey(songId)
         }.keys
         val firstPlayByArtist = firstPlayBySong.entries
             .filter { songMap.containsKey(it.key) }
