@@ -156,6 +156,23 @@ class PlaybackStatsRepository @Inject constructor(
         val totalDurationMs: Long
     )
 
+    data class DailySongRecord(
+        val date: LocalDate,
+        val songId: String,
+        val title: String,
+        val artist: String,
+        val albumArtUri: String?,
+        val playCount: Int,
+        val totalDurationMs: Long
+    )
+
+    data class MonthGenreDiversity(
+        val yearMonth: YearMonth,
+        val uniqueGenres: Int,
+        val playCount: Int,
+        val totalDurationMs: Long
+    )
+
     data class PlaybackStatsSummary(
         val range: StatsTimeRange,
         val startTimestamp: Long?,
@@ -181,7 +198,13 @@ class PlaybackStatsRepository @Inject constructor(
         val peakDayLabel: String?,
         val peakDayDurationMs: Long,
         val newSongsDiscovered: Int = 0,
-        val newArtistsDiscovered: Int = 0
+        val newArtistsDiscovered: Int = 0,
+        val uniqueArtists: Int = 0,
+        val uniqueAlbums: Int = 0,
+        val uniqueGenres: Int = 0,
+        val averagePlaysPerSong: Double = 0.0,
+        val mostReplayedSongInDay: DailySongRecord? = null,
+        val mostDiverseMonth: MonthGenreDiversity? = null
     ) {
         /** True when anything was listened to in [range]; an all-zero summary means no history yet. */
         fun hasListeningActivity(): Boolean =
@@ -279,6 +302,58 @@ class PlaybackStatsRepository @Inject constructor(
             .mapValues { (_, eventsForSong) -> mergeSongEvents(eventsForSong) }
 
         val overallSpans = mergeSpans(segmentsBySong.values.flatten().map { PlaybackSpan(it.startMillis, it.endMillis) })
+        val uniqueArtistCount = segmentsBySong.keys
+            .flatMap { songId -> statsArtistNames(songMap[songId]) }
+            .distinctBy { it.normalizedArtistKey() }
+            .size
+        val uniqueAlbumCount = segmentsBySong.keys
+            .mapNotNull { songId -> songMap[songId] }
+            .distinctBy { song -> if (song.albumId > 0L) "id:${song.albumId}" else "name:${song.album.trim().lowercase(Locale.ROOT)}" }
+            .size
+        val uniqueGenreCount = segmentsBySong.keys
+            .flatMap { songId -> GenreParser.split(songMap[songId]?.genre) }
+            .distinctBy { GenreParser.key(it) }
+            .size
+        val averagePlaysPerSong = if (uniqueSongs > 0) totalPlays.toDouble() / uniqueSongs.toDouble() else 0.0
+        val mostReplayedSongInDay = segmentsBySong.entries
+            .flatMap { (songId, songSegments) ->
+                songSegments.map { segment ->
+                    val date = Instant.ofEpochMilli(segment.endMillis.coerceAtLeast(0L)).atZone(zoneId).toLocalDate()
+                    Triple(date, songId, segment)
+                }
+            }
+            .groupBy { it.first to it.second }
+            .mapNotNull { (key, plays) ->
+                val song = songMap[key.second] ?: return@mapNotNull null
+                DailySongRecord(
+                    date = key.first,
+                    songId = key.second,
+                    title = song.title,
+                    artist = song.displayArtist,
+                    albumArtUri = song.albumArtUriString,
+                    playCount = plays.size,
+                    totalDurationMs = plays.sumOf { it.third.durationMs }
+                )
+            }
+            .maxWithOrNull(compareBy<DailySongRecord> { it.playCount }.thenBy { it.totalDurationMs })
+        val mostDiverseMonth = segmentsBySong.entries
+            .flatMap { (songId, songSegments) ->
+                val genres = GenreParser.split(songMap[songId]?.genre).map { GenreParser.key(it) }.toSet()
+                songSegments.map { segment ->
+                    val month = YearMonth.from(Instant.ofEpochMilli(segment.endMillis.coerceAtLeast(0L)).atZone(zoneId).toLocalDate())
+                    Triple(month, segment, genres)
+                }
+            }
+            .groupBy { it.first }
+            .map { (month, entries) ->
+                MonthGenreDiversity(
+                    yearMonth = month,
+                    uniqueGenres = entries.flatMap { it.third }.distinct().size,
+                    playCount = entries.size,
+                    totalDurationMs = entries.sumOf { it.second.durationMs }
+                )
+            }
+            .maxWithOrNull(compareBy<MonthGenreDiversity> { it.uniqueGenres }.thenBy { it.playCount })
 
         val effectiveStart = startBound
             ?: overallSpans.minOfOrNull { it.startMillis }
@@ -500,7 +575,13 @@ class PlaybackStatsRepository @Inject constructor(
             peakDayLabel = peakDayLabel,
             peakDayDurationMs = peakDayDuration,
             newSongsDiscovered = newSongIds.size,
-            newArtistsDiscovered = newArtistCount
+            newArtistsDiscovered = newArtistCount,
+            uniqueArtists = uniqueArtistCount,
+            uniqueAlbums = uniqueAlbumCount,
+            uniqueGenres = uniqueGenreCount,
+            averagePlaysPerSong = averagePlaysPerSong,
+            mostReplayedSongInDay = mostReplayedSongInDay,
+            mostDiverseMonth = mostDiverseMonth
         )
     }
 
