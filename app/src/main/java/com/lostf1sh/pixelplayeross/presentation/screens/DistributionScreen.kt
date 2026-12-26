@@ -111,6 +111,13 @@ fun DistributionScreen(
             modifier = Modifier.fillMaxWidth()
         ) { }
 
+        if (state.isChoosingComparison) {
+            Text(
+                "Choose another song, album, artist or genre to compare",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         if (state.isSearching) {
             CircularProgressIndicator()
         }
@@ -197,6 +204,32 @@ fun DistributionScreen(
             selectedItem = state.selectedItem,
             onClear = viewModel::clearSelection
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (state.comparisonItem == null && !state.isChoosingComparison) {
+                TextButton(onClick = viewModel::beginComparisonSelection) {
+                    Text("Compare with…")
+                }
+            } else if (state.isChoosingComparison) {
+                TextButton(onClick = viewModel::clearComparison) {
+                    Text("Cancel comparison")
+                }
+            } else {
+                Text(
+                    "Comparing with ${state.comparisonItem?.title}",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                TextButton(onClick = viewModel::clearComparison) {
+                    Text("Remove")
+                }
+            }
+        }
 
         DistributionRangeSelector(
             selected = state.selectedRange,
@@ -247,6 +280,23 @@ fun DistributionScreen(
                         label = "LONGEST STREAK",
                         value = "${summary.longestStreakDays}d",
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (state.comparisonItem != null) {
+                if (state.comparisonSummary != null) {
+                    DistributionComparisonSection(
+                        primaryTitle = state.selectedItem?.title ?: "All music",
+                        primary = summary,
+                        comparisonTitle = state.comparisonItem.title,
+                        comparison = state.comparisonSummary,
+                        onClear = viewModel::clearComparison
+                    )
+                } else if (state.comparisonError) {
+                    Text(
+                        "Couldn't load the comparison. Try changing the selection or date range.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
@@ -515,6 +565,104 @@ private fun DistributionSelectionCard(
             }
             if (selectedItem != null) {
                 TextButton(onClick = onClear) { Text("Clear") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DistributionComparisonSection(
+    primaryTitle: String,
+    primary: com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary,
+    comparisonTitle: String,
+    comparison: com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary,
+    onClear: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    DistributionSectionTitle("Side-by-side")
+                    Text(
+                        "Same date range · compare listening",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                TextButton(onClick = onClear) { Text("Remove") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(primaryTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text("A", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(comparisonTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text("B", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            DistributionComparisonMetric(
+                label = "Listening time",
+                firstValue = primary.totalDurationMs,
+                secondValue = comparison.totalDurationMs,
+                firstText = formatListeningDurationCompact(primary.totalDurationMs),
+                secondText = formatListeningDurationCompact(comparison.totalDurationMs)
+            )
+            DistributionComparisonMetric(
+                label = "Plays",
+                firstValue = primary.totalPlayCount.toLong(),
+                secondValue = comparison.totalPlayCount.toLong(),
+                firstText = primary.totalPlayCount.toString(),
+                secondText = comparison.totalPlayCount.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Active days",
+                firstValue = primary.activeDays.toLong(),
+                secondValue = comparison.activeDays.toLong(),
+                firstText = primary.activeDays.toString(),
+                secondText = comparison.activeDays.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Tracks played",
+                firstValue = primary.uniqueSongs.toLong(),
+                secondValue = comparison.uniqueSongs.toLong(),
+                firstText = primary.uniqueSongs.toString(),
+                secondText = comparison.uniqueSongs.toString()
+            )
+        }
+    }
+}
+
+@Composable
+private fun DistributionComparisonMetric(
+    label: String,
+    firstValue: Long,
+    secondValue: Long,
+    firstText: String,
+    secondText: String
+) {
+    val maximum = maxOf(firstValue, secondValue, 1L)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(firstText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))) {
+                    Box(Modifier.fillMaxWidth(firstValue.toFloat() / maximum.toFloat()).height(7.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(secondText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))) {
+                    Box(Modifier.fillMaxWidth(secondValue.toFloat() / maximum.toFloat()).height(7.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.tertiary))
+                }
             }
         }
     }
