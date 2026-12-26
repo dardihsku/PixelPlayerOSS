@@ -137,10 +137,23 @@ internal fun <K> DetailSongSelectionControls(
                     visible = true,
                     songs = uniqueSongs,
                     onDismiss = { showBatchEdit = false },
-                    onSave = { selectedSongs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, trackGain, albumGain, coverArtUpdate ->
+                    onSave = { selectedSongs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, trackGain, albumGain, coverArtUpdate, customMetadataChanges ->
                         playerViewModel.saveBatchMetadata(
-                            selectedSongs, title, artist, album, albumArtist, composer, genre, lyrics,
-                            trackNumber, discNumber, trackGain, albumGain, coverArtUpdate, selection.completionCallback()
+                            songs = selectedSongs,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            albumArtist = albumArtist,
+                            composer = composer,
+                            genre = genre,
+                            lyrics = lyrics,
+                            trackNumber = trackNumber,
+                            discNumber = discNumber,
+                            replayGainTrackGainDb = trackGain,
+                            replayGainAlbumGainDb = albumGain,
+                            coverArtUpdate = coverArtUpdate,
+                            customMetadataChanges = customMetadataChanges,
+                            onSelectionFinished = selection.completionCallback()
                         )
                     }
                 )
