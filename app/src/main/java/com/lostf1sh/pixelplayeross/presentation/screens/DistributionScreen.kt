@@ -284,13 +284,15 @@ fun DistributionScreen(
                     )
                 }
             }
-            if (state.comparisonItem != null) {
-                if (state.comparisonSummary != null) {
+            val comparisonItem = state.comparisonItem
+            val comparisonSummary = state.comparisonSummary
+            if (comparisonItem != null) {
+                if (comparisonSummary != null) {
                     DistributionComparisonSection(
                         primaryTitle = state.selectedItem?.title ?: "All music",
                         primary = summary,
-                        comparisonTitle = state.comparisonItem.title,
-                        comparison = state.comparisonSummary,
+                        comparisonTitle = comparisonItem.title,
+                        comparison = comparisonSummary,
                         onClear = viewModel::clearComparison
                     )
                 } else if (state.comparisonError) {
