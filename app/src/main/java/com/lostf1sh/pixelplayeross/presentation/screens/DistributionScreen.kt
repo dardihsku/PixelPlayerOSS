@@ -291,6 +291,23 @@ fun DistributionScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DistributionQuickStat(
+                        label = "SESSIONS",
+                        value = summary.totalSessions.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DistributionQuickStat(
+                        label = "AVG SESSION",
+                        value = formatListeningDurationCompact(summary.averageSessionDurationMs),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DistributionQuickStat(
+                        label = "LONGEST SESSION",
+                        value = formatListeningDurationCompact(summary.longestSessionDurationMs),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             val comparisonItem = state.comparisonItem
             val comparisonSummary = state.comparisonSummary
