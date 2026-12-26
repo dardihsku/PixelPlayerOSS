@@ -51,6 +51,7 @@ class DistributionViewModel @Inject constructor(
         val periodComparisonEnabled: Boolean = false,
         val periodComparisonSummary: PlaybackStatsSummary? = null,
         val periodComparisonError: Boolean = false,
+        val artistImages: Map<String, String> = emptyMap(),
         val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
         val summary: PlaybackStatsSummary? = null,
         val breakdown: PlaybackDistributionBreakdown? = null,
@@ -278,6 +279,9 @@ class DistributionViewModel @Inject constructor(
                     val playedSongIds = playbackStatsRepository.loadPlayedSongIds()
                     val songs = if (playedSongIds.isEmpty()) emptyList()
                     else musicRepository.getSongsByIdsOnce(playedSongIds)
+                    val artistImages = musicRepository.getAllArtistsOnce()
+                        .mapNotNull { artist -> artist.effectiveImageUrl?.let { artist.name to it } }
+                        .toMap(String.CASE_INSENSITIVE_ORDER)
                     val summary = if (item == null) {
                         playbackStatsRepository.loadSummary(range, songs, nowMillis)
                     } else {
@@ -321,7 +325,8 @@ class DistributionViewModel @Inject constructor(
                         comparisonSummary = comparisonSummary,
                         comparisonError = comparisonItem != null && comparisonSummary == null,
                         periodSummary = periodSummary,
-                        periodError = periodComparisonEnabled && periodSummary == null
+                        periodError = periodComparisonEnabled && periodSummary == null,
+                        artistImages = artistImages
                     )
                 }
                 _uiState.update {
@@ -332,6 +337,7 @@ class DistributionViewModel @Inject constructor(
                         comparisonError = loaded.comparisonError,
                         periodComparisonSummary = loaded.periodSummary,
                         periodComparisonError = loaded.periodError,
+                        artistImages = loaded.artistImages,
                         isLoading = false,
                         loadError = false
                     )
@@ -362,7 +368,8 @@ class DistributionViewModel @Inject constructor(
         val comparisonSummary: PlaybackStatsSummary?,
         val comparisonError: Boolean,
         val periodSummary: PlaybackStatsSummary?,
-        val periodError: Boolean
+        val periodError: Boolean,
+        val artistImages: Map<String, String>
     )
 
 }
