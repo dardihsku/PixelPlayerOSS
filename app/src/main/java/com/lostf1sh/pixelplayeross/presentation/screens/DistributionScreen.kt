@@ -419,7 +419,7 @@ fun DistributionScreen(
                 }
 
                 val busiestDate = breakdown.days.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
-                if ((busiestDate?.totalDurationMs ?: 0L) > 0L) {
+                if (busiestDate != null && (if (usePlayCount) busiestDate.playCount > 0 else busiestDate.totalDurationMs > 0L)) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             DistributionSectionTitle("Your busiest listening day")
