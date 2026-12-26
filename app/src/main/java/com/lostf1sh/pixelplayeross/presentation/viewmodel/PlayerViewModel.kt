@@ -37,6 +37,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.database.AlbumArtThemeDao
+import com.lostf1sh.pixelplayeross.data.media.AudioMetadataReader
 import com.lostf1sh.pixelplayeross.data.media.CoverArtUpdate
 import com.lostf1sh.pixelplayeross.data.media.CustomMetadataChanges
 import com.lostf1sh.pixelplayeross.data.model.Album
@@ -122,6 +123,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.io.File
 import java.util.Locale
 import javax.inject.Inject
 import androidx.paging.PagingData
@@ -4546,13 +4548,29 @@ class PlayerViewModel @Inject constructor(
         songs.forEach { song ->
             previousAlbumArts.add(song.albumArtUriString)
 
+            // Composer is not stored in Song. Read it from the file when the bulk field is untouched,
+            // so the writer does not interpret a missing value as a request to delete the existing tag.
+            val composerForSong = if (composer != null) {
+                composer
+            } else {
+                val existingMetadata = runCatching {
+                    AudioMetadataReader.read(File(song.path), readArtwork = false)
+                }.getOrNull()
+                if (existingMetadata == null) {
+                    Timber.w("Skipping batch metadata edit for ${song.title}: unable to read existing composer metadata safely")
+                    failureCount++
+                    return@forEach
+                }
+                existingMetadata.composer.orEmpty()
+            }
+
             val result = metadataEditStateHolder.saveMetadata(
                 song = song,
                 newTitle = title ?: song.title,
                 newArtist = artist ?: song.displayArtist,
                 newAlbum = album ?: song.album,
                 newAlbumArtist = albumArtist ?: (song.albumArtist ?: ""),
-                newComposer = composer ?: "",
+                newComposer = composerForSong,
                 newGenre = genre ?: (song.genre ?: ""),
                 newLyrics = lyrics ?: (song.lyrics ?: ""),
                 newTrackNumber = trackNumber ?: song.trackNumber,
