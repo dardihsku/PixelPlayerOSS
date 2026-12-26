@@ -308,6 +308,38 @@ fun DistributionScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                val leadingArtist = summary.topArtists.firstOrNull()
+                val leadingArtistShare = if (leadingArtist != null && summary.totalDurationMs > 0L) {
+                    leadingArtist.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0
+                } else 0.0
+                val rangeDays = if (summary.startTimestamp != null) {
+                    val zone = java.time.ZoneId.systemDefault()
+                    val startDay = java.time.Instant.ofEpochMilli(summary.startTimestamp).atZone(zone).toLocalDate()
+                    val endDay = java.time.Instant.ofEpochMilli(summary.endTimestamp).atZone(zone).toLocalDate()
+                    java.time.temporal.ChronoUnit.DAYS.between(startDay, endDay).toInt().coerceAtLeast(1) + 1
+                } else summary.activeDays.coerceAtLeast(1)
+                val consistency = (summary.activeDays.toDouble() / rangeDays.toDouble() * 100.0).coerceIn(0.0, 100.0)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Listening personality", style = MaterialTheme.typography.titleSmall, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                        if (leadingArtist != null) {
+                            Text(
+                                "Artist loyalty · ${leadingArtist.artist} takes ${String.format(java.util.Locale.getDefault(), "%.1f%%", leadingArtistShare)} of your listening time.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Text(
+                            "Listening consistency · ${String.format(java.util.Locale.getDefault(), "%.1f%%", consistency)} of days in this period had listening.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (summary.peakDayLabel != null && summary.peakDayDurationMs > 0L) {
+                            Text(
+                                "Favourite weekday · ${summary.peakDayLabel} · ${formatListeningDurationCompact(summary.peakDayDurationMs)} total.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
             }
             val comparisonItem = state.comparisonItem
             val comparisonSummary = state.comparisonSummary
@@ -926,8 +958,12 @@ private fun DistributionComparisonSection(
             if (albumTrackComparisons.isNotEmpty()) {
                 Divider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f))
                 DistributionSectionTitle("Track-by-track")
+                val firstTrackCount = albumTrackComparisons.count { it.inFirstAlbum }
+                val secondTrackCount = albumTrackComparisons.count { it.inSecondAlbum }
+                val firstPlayedCount = albumTrackComparisons.count { it.inFirstAlbum && it.firstPlayCount > 0 }
+                val secondPlayedCount = albumTrackComparisons.count { it.inSecondAlbum && it.secondPlayCount > 0 }
                 Text(
-                    "Every track in both albums · unplayed tracks are included as 0.",
+                    "Every track · A: $firstPlayedCount/$firstTrackCount played · B: $secondPlayedCount/$secondTrackCount played. Unplayed tracks count as 0.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
