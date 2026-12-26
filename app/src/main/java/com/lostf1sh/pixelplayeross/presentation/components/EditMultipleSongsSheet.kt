@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.media.CoverArtUpdate
+import com.lostf1sh.pixelplayeross.data.media.CustomMetadataChanges
+import com.lostf1sh.pixelplayeross.data.media.CustomMetadataFieldUpdate
+import com.lostf1sh.pixelplayeross.data.media.MetadataValueUpdate
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -76,7 +79,8 @@ fun EditMultipleSongsSheet(
         discNumber: Int?,
         replayGainTrackGainDb: String?,
         replayGainAlbumGainDb: String?,
-        coverArtUpdate: CoverArtUpdate?
+        coverArtUpdate: CoverArtUpdate?,
+        customMetadataChanges: CustomMetadataChanges
     ) -> Unit
 ) {
     MetadataEditorDialog(visible, onDismiss) {
@@ -106,7 +110,8 @@ private fun EditMultipleSongsContent(
         discNumber: Int?,
         replayGainTrackGainDb: String?,
         replayGainAlbumGainDb: String?,
-        coverArtUpdate: CoverArtUpdate?
+        coverArtUpdate: CoverArtUpdate?,
+        customMetadataChanges: CustomMetadataChanges
     ) -> Unit,
 ) {
     val titleField = remember(songs) { songs.map { it.title }.toMixedValueField() }
@@ -129,6 +134,8 @@ private fun EditMultipleSongsContent(
     var discNumber by remember { mutableStateOf<String?>(null) }
     var replayGainTrackGainDb by remember { mutableStateOf<String?>(null) }
     var replayGainAlbumGainDb by remember { mutableStateOf<String?>(null) }
+    var rating by remember { mutableStateOf("") }
+    var mood by remember { mutableStateOf("") }
     var coverArtUpdate by remember { mutableStateOf<CoverArtUpdate?>(null) }
 
     var coverArtPreview by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -411,6 +418,33 @@ private fun EditMultipleSongsContent(
 
                 item {
                     BatchEditField(
+                        value = rating,
+                        onValueChange = { rating = it.filter(Char::isDigit).take(1) },
+                        label = "Rating (0–5)",
+                        placeholder = "Leave blank to keep each rating",
+                        icon = Icons.Rounded.Star,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape,
+                        keyboardType = KeyboardType.Number
+                    )
+                }
+
+                item {
+                    BatchEditField(
+                        value = mood,
+                        onValueChange = { mood = it },
+                        label = "Mood",
+                        placeholder = "e.g. Chill, Energetic, Focus",
+                        icon = Icons.Rounded.Label,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape
+                    )
+                }
+
+                item {
+                    BatchEditField(
                         value = replayGainTrackGainDb ?: "",
                         onValueChange = { replayGainTrackGainDb = it.ifBlank { null } },
                         label = stringResource(R.string.song_field_replaygain_track_db),
@@ -477,7 +511,11 @@ private fun EditMultipleSongsContent(
                                 discNumber?.toIntOrNull(),
                                 replayGainTrackGainDb,
                                 replayGainAlbumGainDb,
-                                coverArtUpdate
+                                coverArtUpdate,
+                                CustomMetadataChanges(
+                                    rating = rating.toIntOrNull()?.takeIf { it in 0..5 }?.let { MetadataValueUpdate.Set(it) } ?: MetadataValueUpdate.Keep,
+                                    fields = mood.trim().takeIf { it.isNotEmpty() }?.let { listOf(CustomMetadataFieldUpdate("MOOD", it)) } ?: emptyList()
+                                )
                             )
                         },
                         modifier = Modifier.height(48.dp)
