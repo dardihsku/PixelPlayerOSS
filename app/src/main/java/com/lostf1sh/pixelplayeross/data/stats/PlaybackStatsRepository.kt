@@ -100,7 +100,8 @@ class PlaybackStatsRepository @Inject constructor(
         val albumArtUri: String?,
         val totalDurationMs: Long,
         val playCount: Int,
-        val uniqueSongs: Int
+        val uniqueSongs: Int,
+        val albumId: Long? = null
     )
 
     data class TimelineEntry(
@@ -204,7 +205,8 @@ class PlaybackStatsRepository @Inject constructor(
         val uniqueGenres: Int = 0,
         val averagePlaysPerSong: Double = 0.0,
         val mostReplayedSongInDay: DailySongRecord? = null,
-        val mostDiverseMonth: MonthGenreDiversity? = null
+        val mostDiverseMonth: MonthGenreDiversity? = null,
+        val dailyHighlights: List<DailySongRecord> = emptyList()
     ) {
         /** True when anything was listened to in [range]; an all-zero summary means no history yet. */
         fun hasListeningActivity(): Boolean =
@@ -336,6 +338,29 @@ class PlaybackStatsRepository @Inject constructor(
                 )
             }
             .maxWithOrNull(compareBy<DailySongRecord> { it.playCount }.thenBy { it.totalDurationMs })
+        val dailyHighlights = segmentsBySong.entries
+            .flatMap { (songId, songSegments) ->
+                songSegments.map { segment ->
+                    val date = Instant.ofEpochMilli(segment.endMillis.coerceAtLeast(0L)).atZone(zoneId).toLocalDate()
+                    Triple(date, songId, segment)
+                }
+            }
+            .groupBy { it.first to it.second }
+            .mapNotNull { (key, plays) ->
+                val song = songMap[key.second] ?: return@mapNotNull null
+                DailySongRecord(
+                    date = key.first,
+                    songId = key.second,
+                    title = song.title,
+                    artist = song.displayArtist,
+                    albumArtUri = song.albumArtUriString,
+                    playCount = plays.size,
+                    totalDurationMs = plays.sumOf { it.third.durationMs }
+                )
+            }
+            .groupBy { it.date }
+            .mapNotNull { (_, records) -> records.maxWithOrNull(compareBy<DailySongRecord> { it.playCount }.thenBy { it.totalDurationMs }) }
+            .sortedByDescending { it.date }
         val mostDiverseMonth = segmentsBySong.entries
             .flatMap { (songId, songSegments) ->
                 val genres = GenreParser.split(songMap[songId]?.genre).map { GenreParser.key(it) }.toSet()
@@ -493,7 +518,8 @@ class PlaybackStatsRepository @Inject constructor(
                     artist = artist,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
+                    uniqueSongs = uniqueSongCount,
+                    albumId = firstSong?.albumId
                 )
             }
             .sortedWith(
@@ -581,7 +607,8 @@ class PlaybackStatsRepository @Inject constructor(
             uniqueGenres = uniqueGenreCount,
             averagePlaysPerSong = averagePlaysPerSong,
             mostReplayedSongInDay = mostReplayedSongInDay,
-            mostDiverseMonth = mostDiverseMonth
+            mostDiverseMonth = mostDiverseMonth,
+            dailyHighlights = dailyHighlights
         )
     }
 
