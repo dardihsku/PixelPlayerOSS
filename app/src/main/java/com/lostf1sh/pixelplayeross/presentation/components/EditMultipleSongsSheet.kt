@@ -135,6 +135,7 @@ private fun EditMultipleSongsContent(
     var replayGainTrackGainDb by remember { mutableStateOf<String?>(null) }
     var replayGainAlbumGainDb by remember { mutableStateOf<String?>(null) }
     var rating by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
     var mood by remember { mutableStateOf("") }
     var customTagKey by remember { mutableStateOf("") }
     var customTagValue by remember { mutableStateOf("") }
@@ -434,6 +435,20 @@ private fun EditMultipleSongsContent(
 
                 item {
                     BatchEditField(
+                        value = year,
+                        onValueChange = { year = it.filter { character -> character.isDigit() }.take(4) },
+                        label = "Release year",
+                        placeholder = "e.g. 2024 — leave blank to keep each year",
+                        icon = Icons.Rounded.CalendarToday,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape,
+                        keyboardType = KeyboardType.Number
+                    )
+                }
+
+                item {
+                    BatchEditField(
                         value = mood,
                         onValueChange = { mood = it },
                         label = "Mood",
@@ -543,6 +558,7 @@ private fun EditMultipleSongsContent(
                                 CustomMetadataChanges(
                                     rating = rating.toIntOrNull()?.takeIf { it in 0..5 }?.let { MetadataValueUpdate.Set(it) } ?: MetadataValueUpdate.Keep,
                                     fields = buildList {
+                                        year.toIntOrNull()?.takeIf { it in 1000..9999 }?.let { add(CustomMetadataFieldUpdate("DATE", it.toString())) }
                                         mood.trim().takeIf { it.isNotEmpty() }?.let { add(CustomMetadataFieldUpdate("MOOD", it)) }
                                         if (customTagKey.isNotBlank() && customTagValue.isNotBlank()) {
                                             add(CustomMetadataFieldUpdate(customTagKey, customTagValue))
