@@ -171,6 +171,7 @@ import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.RecapEntryViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.StatsViewModel
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
+import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import com.lostf1sh.pixelplayeross.utils.shapes.RoundedStarShape
 import java.net.URLEncoder
 import java.text.NumberFormat
@@ -291,7 +292,7 @@ fun StatsScreen(
     }
 
     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-    val tabsHeight = 120.dp
+    val tabsHeight = 60.dp
     val distributionTabsHeight = 60.dp
     val contentHeaderHeight = if (selectedStatsTab == "distribution") distributionTabsHeight else tabsHeight
     val contentHeaderSpacing = 12.dp
@@ -420,6 +421,18 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
                 ) {
+                    if (selectedStatsTab != "distribution") {
+                        item(key = "stats_range_selector", contentType = "stats_range_selector") {
+                            RangeTabsHeader(
+                                ranges = uiState.availableRanges,
+                                selected = uiState.selectedRange,
+                                onRangeSelected = statsViewModel::onRangeSelected,
+                                indicatorSpacing = tabIndicatorExtraSpacing,
+                                showIndicator = showRangeTabIndicator,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
                     if (selectedStatsTab == "distribution") {
                         item(key = "distribution_content", contentType = "distribution_content") {
                             DistributionScreen(
@@ -531,6 +544,7 @@ fun StatsScreen(
                         expandedTitleStartPadding = 20.dp,
                         collapsedTitleStartPadding = 20.dp,
                         titleStyle = TextStyle(
+                            fontFamily = RoundedSans,
                             fontSize = 40.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.sp
@@ -606,15 +620,7 @@ fun StatsScreen(
                         }
                     }
 
-                    if (selectedStatsTab != "distribution") {
-                        RangeTabsHeader(
-                            ranges = uiState.availableRanges,
-                            selected = uiState.selectedRange,
-                            onRangeSelected = statsViewModel::onRangeSelected,
-                            indicatorSpacing = tabIndicatorExtraSpacing,
-                            showIndicator = showRangeTabIndicator,
-                        )
-                    }
+
                 }
             }
         }

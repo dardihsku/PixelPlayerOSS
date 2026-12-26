@@ -236,6 +236,13 @@ fun DistributionScreen(
             selected = state.selectedRange,
             onSelected = viewModel::onRangeSelected
         )
+        if (state.selectedRange != StatsTimeRange.ALL) {
+            FilterChip(
+                selected = state.periodComparisonEnabled,
+                onClick = { viewModel.togglePeriodComparison(!state.periodComparisonEnabled) },
+                label = { Text(if (state.periodComparisonEnabled) "Hide period comparison" else "Compare with previous period") }
+            )
+        }
 
         if (state.isLoading) {
             CircularProgressIndicator()
@@ -286,6 +293,25 @@ fun DistributionScreen(
             }
             val comparisonItem = state.comparisonItem
             val comparisonSummary = state.comparisonSummary
+            if (state.periodComparisonEnabled) {
+                val previousPeriodSummary = state.periodComparisonSummary
+                if (previousPeriodSummary != null) {
+                    DistributionComparisonSection(
+                        primaryTitle = "Current ${state.selectedRange.displayName}",
+                        primary = summary,
+                        comparisonTitle = "Previous ${state.selectedRange.displayName}",
+                        comparison = previousPeriodSummary,
+                        subtitle = "Matching periods · current vs previous",
+                        onClear = { viewModel.togglePeriodComparison(false) }
+                    )
+                } else if (state.periodComparisonError) {
+                    Text(
+                        "Couldn't load the previous period comparison.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
             if (comparisonItem != null) {
                 if (comparisonSummary != null) {
                     DistributionComparisonSection(
@@ -389,6 +415,26 @@ fun DistributionScreen(
                             )
                         }
                         Text("Last 52 weeks · darker means more listening", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                val busiestDate = breakdown.days.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                if ((busiestDate?.totalDurationMs ?: 0L) > 0L) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DistributionSectionTitle("Your busiest listening day")
+                            Text(
+                                busiestDate.date.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", java.util.Locale.getDefault())),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Text(
+                                if (usePlayCount) "${busiestDate.playCount} plays" else formatListeningDurationCompact(busiestDate.totalDurationMs),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
                     }
                 }
 
@@ -666,6 +712,7 @@ private fun DistributionComparisonSection(
     primary: com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary,
     comparisonTitle: String,
     comparison: com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary,
+    subtitle: String = "Same date range · compare listening",
     onClear: () -> Unit
 ) {
     Card(
@@ -681,7 +728,7 @@ private fun DistributionComparisonSection(
                 Column(Modifier.weight(1f)) {
                     DistributionSectionTitle("Side-by-side")
                     Text(
-                        "Same date range · compare listening",
+                        subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )

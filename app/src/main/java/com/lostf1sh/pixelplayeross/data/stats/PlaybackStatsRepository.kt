@@ -682,7 +682,8 @@ class PlaybackStatsRepository @Inject constructor(
         value: String,
         range: StatsTimeRange,
         songs: List<Song>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        anchorDate: LocalDate? = null
     ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
         val normalizedValue = value.trim()
         val scopedSongs = when (scope.lowercase(Locale.ROOT)) {
@@ -704,7 +705,8 @@ class PlaybackStatsRepository @Inject constructor(
             songs = scopedSongs,
             nowMillis = nowMillis,
             allEvents = reconcileEventsWithSongs(songs, readEvents()),
-            zoneId = ZoneId.systemDefault()
+            zoneId = ZoneId.systemDefault(),
+            anchorDate = anchorDate
         )
     }
 

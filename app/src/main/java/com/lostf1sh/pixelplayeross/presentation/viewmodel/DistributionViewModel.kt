@@ -48,6 +48,9 @@ class DistributionViewModel @Inject constructor(
         val isChoosingComparison: Boolean = false,
         val comparisonSummary: PlaybackStatsSummary? = null,
         val comparisonError: Boolean = false,
+        val periodComparisonEnabled: Boolean = false,
+        val periodComparisonSummary: PlaybackStatsSummary? = null,
+        val periodComparisonError: Boolean = false,
         val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
         val summary: PlaybackStatsSummary? = null,
         val breakdown: PlaybackDistributionBreakdown? = null,
@@ -226,50 +229,109 @@ class DistributionViewModel @Inject constructor(
 
     fun onRangeSelected(range: StatsTimeRange) {
         if (_uiState.value.selectedRange == range) return
-        _uiState.update { it.copy(selectedRange = range) }
+        _uiState.update {
+            it.copy(
+                selectedRange = range,
+                periodComparisonEnabled = it.periodComparisonEnabled && range != StatsTimeRange.ALL,
+                periodComparisonSummary = null,
+                periodComparisonError = false
+            )
+        }
+        loadCurrentSummary()
+    }
+
+    fun togglePeriodComparison(enabled: Boolean) {
+        if (enabled && _uiState.value.selectedRange == StatsTimeRange.ALL) return
+        _uiState.update {
+            it.copy(
+                periodComparisonEnabled = enabled,
+                periodComparisonSummary = null,
+                periodComparisonError = false
+            )
+        }
         loadCurrentSummary()
     }
 
     private fun loadCurrentSummary() {
         summaryJob?.cancel()
         val item = _uiState.value.selectedItem
+        val comparisonItem = _uiState.value.comparisonItem
         val range = _uiState.value.selectedRange
+        val periodComparisonEnabled = _uiState.value.periodComparisonEnabled
         summaryJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, loadError = false) }
             try {
-                val (summary, breakdown, comparisonSummary) = withContext(dispatchers.io) {
-                    // Distribution only needs songs that have recorded plays. Loading the
-                    // entire library for every range change made this screen unnecessarily slow
-                    // on large music collections.
-                    val playedSongIds = playbackStatsRepository.loadPlayedSongIds()
-                    val songs = if (playedSongIds.isEmpty()) {
-                        emptyList()
-                    } else {
-                        musicRepository.getSongsByIdsOnce(playedSongIds)
+                val nowMillis = System.currentTimeMillis()
+                val previousAnchorDate = if (periodComparisonEnabled) {
+                    val today = java.time.Instant.ofEpochMilli(nowMillis)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    when (range) {
+                        StatsTimeRange.DAY -> today.minusDays(1)
+                        StatsTimeRange.WEEK -> today.minusWeeks(1)
+                        StatsTimeRange.MONTH -> today.minusMonths(1)
+                        StatsTimeRange.YEAR -> today.minusYears(1)
+                        StatsTimeRange.ALL -> null
                     }
+                } else null
+                val loaded = withContext(dispatchers.io) {
+                    // Only songs with recorded plays are needed for Distribution analytics.
+                    val playedSongIds = playbackStatsRepository.loadPlayedSongIds()
+                    val songs = if (playedSongIds.isEmpty()) emptyList()
+                    else musicRepository.getSongsByIdsOnce(playedSongIds)
                     val summary = if (item == null) {
-                        playbackStatsRepository.loadSummary(range, songs)
+                        playbackStatsRepository.loadSummary(range, songs, nowMillis)
                     } else {
-                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs)
+                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs, nowMillis)
                     }
                     val breakdown = playbackStatsRepository.loadDistributionBreakdown(
                         scope = item?.scope,
                         value = item?.value,
                         range = range,
-                        songs = songs
+                        songs = songs,
+                        nowMillis = nowMillis
                     )
-                    val comparison = _uiState.value.comparisonItem
-                    val comparisonSummary = comparison?.let {
-                        playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs)
+                    val comparisonSummary = try {
+                        comparisonItem?.let {
+                            playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs, nowMillis)
+                        }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Exception) {
+                        Timber.w(error, "Failed to load item comparison")
+                        null
                     }
-                    Triple(summary, breakdown, comparisonSummary)
-                }
-                _uiState.update {
-                    it.copy(
+                    val periodSummary = try {
+                        if (previousAnchorDate == null) null
+                        else if (item == null) {
+                            playbackStatsRepository.loadSummary(range, songs, nowMillis, previousAnchorDate)
+                        } else {
+                            playbackStatsRepository.loadScopedSummary(
+                                item.scope, item.value, range, songs, nowMillis, previousAnchorDate
+                            )
+                        }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Exception) {
+                        Timber.w(error, "Failed to load previous-period comparison")
+                        null
+                    }
+                    LoadedDistribution(
                         summary = summary,
                         breakdown = breakdown,
                         comparisonSummary = comparisonSummary,
-                        comparisonError = false,
+                        comparisonError = comparisonItem != null && comparisonSummary == null,
+                        periodSummary = periodSummary,
+                        periodError = periodComparisonEnabled && periodSummary == null
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        summary = loaded.summary,
+                        breakdown = loaded.breakdown,
+                        comparisonSummary = loaded.comparisonSummary,
+                        comparisonError = loaded.comparisonError,
+                        periodComparisonSummary = loaded.periodSummary,
+                        periodComparisonError = loaded.periodError,
                         isLoading = false,
                         loadError = false
                     )
@@ -284,6 +346,8 @@ class DistributionViewModel @Inject constructor(
                         breakdown = null,
                         comparisonSummary = null,
                         comparisonError = it.comparisonItem != null,
+                        periodComparisonSummary = null,
+                        periodComparisonError = it.periodComparisonEnabled,
                         isLoading = false,
                         loadError = true
                     )
@@ -291,5 +355,14 @@ class DistributionViewModel @Inject constructor(
             }
         }
     }
+
+    private data class LoadedDistribution(
+        val summary: PlaybackStatsSummary,
+        val breakdown: PlaybackDistributionBreakdown,
+        val comparisonSummary: PlaybackStatsSummary?,
+        val comparisonError: Boolean,
+        val periodSummary: PlaybackStatsSummary?,
+        val periodError: Boolean
+    )
 
 }
