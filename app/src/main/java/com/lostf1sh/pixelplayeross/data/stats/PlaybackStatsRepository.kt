@@ -75,6 +75,8 @@ class PlaybackStatsRepository @Inject constructor(
         val title: String,
         val artist: String,
         val albumArtUri: String?,
+        val album: String,
+        val albumTotalDurationMs: Long,
         val totalDurationMs: Long,
         val playCount: Int
     )
@@ -272,6 +274,10 @@ class PlaybackStatsRepository @Inject constructor(
         val totalPlays = segmentsBySong.values.sumOf { it.size }
         val uniqueSongs = segmentsBySong.keys.size
 
+        val albumDurationById = segmentsBySong.entries
+            .groupBy { songMap[it.key]?.albumId ?: -1L }
+            .mapValues { (_, entries) -> entries.sumOf { entry -> entry.value.sumOf { it.durationMs } } }
+
         val allSongs = segmentsBySong
             .mapNotNull { (songId, segmentsForSong) ->
                 val song = songMap[songId] ?: return@mapNotNull null
@@ -283,6 +289,8 @@ class PlaybackStatsRepository @Inject constructor(
                     title = title,
                     artist = artist,
                     albumArtUri = song.albumArtUriString,
+                    album = song.album,
+                    albumTotalDurationMs = albumDurationById[song.albumId] ?: segmentsForSong.sumOf { it.durationMs },
                     totalDurationMs = segmentsForSong.sumOf { it.durationMs },
                     playCount = segmentsForSong.size
                 )
