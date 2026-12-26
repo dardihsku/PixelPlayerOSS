@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -196,7 +195,7 @@ private val ScreenGutter = 20.dp
 fun StatsScreen(
     navController: NavController,
     playerViewModel: PlayerViewModel,
-    paddingValues: PaddingValues = PaddingValues(),
+    paddingValues: PaddingValues = PaddingValues(0.dp),
     statsViewModel: StatsViewModel = hiltViewModel(),
     recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
 ) {
