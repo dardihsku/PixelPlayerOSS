@@ -58,6 +58,8 @@ import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
 import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopBar
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
+import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
+import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.EnhancedSongListItem
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImageCompactListTargetSize
@@ -344,6 +346,53 @@ fun DistributionScreen(
                         }
                     }
                 }
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Listening DNA", style = MaterialTheme.typography.titleSmall, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DistributionQuickStat(label = "ARTISTS", value = summary.uniqueArtists.toString(), modifier = Modifier.weight(1f))
+                            DistributionQuickStat(label = "ALBUMS", value = summary.uniqueAlbums.toString(), modifier = Modifier.weight(1f))
+                            DistributionQuickStat(label = "GENRES", value = summary.uniqueGenres.toString(), modifier = Modifier.weight(1f))
+                        }
+                        Text(
+                            "Replay score · ${String.format(java.util.Locale.getDefault(), "%.2f", summary.averagePlaysPerSong)} plays per played track on average.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        summary.mostReplayedSongInDay?.let { record ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                SmartImage(model = record.albumArtUri, contentDescription = record.title, modifier = Modifier.size(42.dp), shape = RoundedCornerShape(8.dp), targetSize = SmartImageCompactListTargetSize)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Most replayed in one day", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(record.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("${record.date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} · ${record.playCount} plays · ${formatListeningDurationCompact(record.totalDurationMs)}", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        summary.mostDiverseMonth?.let { record ->
+                            Text(
+                                "Most diverse month · ${record.yearMonth.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())} ${record.yearMonth.year} · ${record.uniqueGenres} genres across ${record.playCount} plays.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        val currentSongIds = summary.songs.mapTo(HashSet()) { it.songId }
+                        val fadedFavourite = state.periodComparisonSummary?.topSongs?.firstOrNull { it.songId !in currentSongIds }
+                        if (state.periodComparisonEnabled && fadedFavourite != null) {
+                            Text(
+                                "Faded from rotation · ${fadedFavourite.title} by ${fadedFavourite.artist} was a previous-period favourite but has no recorded plays in this period.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (state.selectedRange == StatsTimeRange.YEAR) {
+                            val standoutMonth = summary.timeline.maxByOrNull { it.totalDurationMs }
+                            if (standoutMonth != null && standoutMonth.totalDurationMs > 0L) {
+                                Text(
+                                    "Monthly recap highlight · ${standoutMonth.label} was your biggest listening month with ${formatListeningDurationCompact(standoutMonth.totalDurationMs)}.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
             }
             val comparisonItem = state.comparisonItem
             val comparisonSummary = state.comparisonSummary
@@ -476,6 +525,16 @@ fun DistributionScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            summary.dailyHighlights.firstOrNull { it.date == date }?.let { highlight ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SmartImage(model = highlight.albumArtUri, contentDescription = highlight.title, modifier = Modifier.size(38.dp), shape = RoundedCornerShape(7.dp), targetSize = SmartImageCompactListTargetSize)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text("Daily diary · top track", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(highlight.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("${highlight.artist} · ${highlight.playCount} plays · ${formatListeningDurationCompact(highlight.totalDurationMs)}", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
                         }
                         Text(
                             "${calendarStart.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} – ${today.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} · darker means more listening",
@@ -670,7 +729,9 @@ fun DistributionScreen(
             summary.topArtists.take(10).forEachIndexed { index, artist ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(10.dp),
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow).clickable {
+                            state.artistIds[artist.artist]?.let { navController.navigateSafely(Screen.ArtistDetail.createRoute(it)) }
+                        }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -693,7 +754,9 @@ fun DistributionScreen(
             summary.topAlbums.take(10).forEachIndexed { index, album ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(10.dp),
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow).clickable {
+                            album.albumId?.let { navController.navigateSafely(Screen.AlbumDetail.createRoute(it)) }
+                        }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -707,7 +770,9 @@ fun DistributionScreen(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(album.album, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                        Text("${album.uniqueSongs} tracks played", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val totalTracks = album.albumId?.let { state.albumTrackCounts[it.toString()] } ?: album.uniqueSongs
+                        val completion = if (totalTracks > 0) album.uniqueSongs.toFloat() / totalTracks.toFloat() else 0f
+                        Text("${album.uniqueSongs}/$totalTracks tracks · ${(completion * 100f).toInt()}% complete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (usePlayCount) "${album.playCount} plays" else formatListeningDurationCompact(album.totalDurationMs), style = MaterialTheme.typography.labelLarge)
                 }
