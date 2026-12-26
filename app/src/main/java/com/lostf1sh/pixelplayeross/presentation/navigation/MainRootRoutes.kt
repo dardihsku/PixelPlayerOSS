@@ -15,4 +15,5 @@ internal fun mainRootRouteIndex(route: String?): Int? = when (route) {
     Screen.Library.route -> 2
     Screen.Stats.route -> 3
     Screen.Add.route -> 4
+    else -> null
 }
