@@ -28,6 +28,8 @@ import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +58,9 @@ import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopB
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.EnhancedSongListItem
+import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
+import com.lostf1sh.pixelplayeross.presentation.components.SmartImageCompactListTargetSize
+import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,33 +193,15 @@ fun DistributionScreen(
             }
         }
 
-        if (state.selectedItem != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "${state.selectedItem?.title}",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                androidx.compose.material3.TextButton(onClick = viewModel::clearSelection) {
-                    Text("Clear")
-                }
-            }
-        } else {
-            Text("Select a song, album, artist or genre to see its listening distribution.", style = MaterialTheme.typography.bodyMedium)
-        }
+        DistributionSelectionCard(
+            selectedItem = state.selectedItem,
+            onClear = viewModel::clearSelection
+        )
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            StatsTimeRange.entries.forEach { range ->
-                FilterChip(
-                    selected = state.selectedRange == range,
-                    onClick = { viewModel.onRangeSelected(range) },
-                    label = { Text(range.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) }
-                )
-            }
-        }
+        DistributionRangeSelector(
+            selected = state.selectedRange,
+            onSelected = viewModel::onRangeSelected
+        )
 
         if (state.isLoading) {
             CircularProgressIndicator()
@@ -220,18 +211,42 @@ fun DistributionScreen(
                 TextButton(onClick = viewModel::retryCurrentSummary) { Text("Retry") }
             }
         } else if (summary != null && summary.hasListeningActivity()) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Listening distribution", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${summary.totalPlayCount} plays · ${formatListeningDurationCompact(summary.totalDurationMs)} listened",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DistributionHeroCard(
+                        label = "Listening time",
+                        value = formatListeningDurationCompact(summary.totalDurationMs),
+                        footer = "${summary.activeDays} active days",
+                        icon = Icons.Rounded.Headphones,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        "${summary.uniqueSongs} songs · ${summary.activeDays} active days · ${summary.longestStreakDays}-day longest streak",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    DistributionHeroCard(
+                        label = "Plays",
+                        value = summary.totalPlayCount.toString(),
+                        footer = "${summary.uniqueSongs} tracks",
+                        icon = Icons.Rounded.MusicNote,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DistributionQuickStat(
+                        label = "ACTIVE DAYS",
+                        value = summary.activeDays.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DistributionQuickStat(
+                        label = "TRACKS",
+                        value = summary.uniqueSongs.toString(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DistributionQuickStat(
+                        label = "LONGEST STREAK",
+                        value = "${summary.longestStreakDays}d",
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -249,7 +264,7 @@ fun DistributionScreen(
             }
 
             if (breakdown != null) {
-                Text("Listening calendar", style = MaterialTheme.typography.titleMedium)
+                DistributionSectionTitle("Listening calendar")
                 val today = LocalDate.now()
                 val firstDate = when (state.selectedRange) {
                     StatsTimeRange.DAY -> today
@@ -298,7 +313,7 @@ fun DistributionScreen(
                 if ((busiestHour?.totalDurationMs ?: 0L) > 0L || (busiestWeekday?.totalDurationMs ?: 0L) > 0L) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("Listening habits", style = MaterialTheme.typography.titleMedium)
+                            DistributionSectionTitle("Listening habits")
                             busiestHour?.let {
                                 Text(
                                     "Most active hour: ${it.hour.toString().padStart(2, '0')}:00 · " +
@@ -317,7 +332,7 @@ fun DistributionScreen(
                     }
                 }
 
-                Text("By hour of day", style = MaterialTheme.typography.titleMedium)
+                DistributionSectionTitle("By hour of day")
                 val hourlyValues = breakdown.hours.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
                 val maxHourly = (hourlyValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -346,7 +361,7 @@ fun DistributionScreen(
                     }
                 }
 
-                Text("By weekday", style = MaterialTheme.typography.titleMedium)
+                DistributionSectionTitle("By weekday")
                 val weekdayValues = breakdown.weekdays.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
                 val maxWeekday = (weekdayValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -364,7 +379,7 @@ fun DistributionScreen(
                 }
             }
 
-            Text("Listening over time", style = MaterialTheme.typography.titleMedium)
+            DistributionSectionTitle("Listening over time")
             val timelineValues = summary.timeline.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
             val timelineMax = (timelineValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -390,7 +405,7 @@ fun DistributionScreen(
                 }
             }
 
-            Text("Top songs", style = MaterialTheme.typography.titleMedium)
+            DistributionSectionTitle("Top songs")
             summary.topSongs.take(10).forEachIndexed { index, song ->
                 RankingRow(
                     rank = index + 1,
@@ -399,7 +414,7 @@ fun DistributionScreen(
                     value = if (usePlayCount) "${song.playCount} plays" else formatListeningDurationCompact(song.totalDurationMs)
                 )
             }
-            Text("Top artists", style = MaterialTheme.typography.titleMedium)
+            DistributionSectionTitle("Top artists")
             summary.topArtists.take(10).forEachIndexed { index, artist ->
                 RankingRow(
                     rank = index + 1,
@@ -408,7 +423,7 @@ fun DistributionScreen(
                     value = if (usePlayCount) "${artist.playCount} plays" else formatListeningDurationCompact(artist.totalDurationMs)
                 )
             }
-            Text("Top albums", style = MaterialTheme.typography.titleMedium)
+            DistributionSectionTitle("Top albums")
             summary.topAlbums.take(10).forEachIndexed { index, album ->
                 RankingRow(
                     rank = index + 1,
@@ -417,7 +432,7 @@ fun DistributionScreen(
                     value = if (usePlayCount) "${album.playCount} plays" else formatListeningDurationCompact(album.totalDurationMs)
                 )
             }
-            Text("Top genres", style = MaterialTheme.typography.titleMedium)
+            DistributionSectionTitle("Top genres")
             summary.topGenres.take(10).forEachIndexed { index, genre ->
                 RankingRow(
                     rank = index + 1,
@@ -433,6 +448,192 @@ fun DistributionScreen(
     }
 }
 
+
+
+
+
+@Composable
+private fun DistributionSelectionCard(
+    selectedItem: DistributionViewModel.SearchEntry?,
+    onClear: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (selectedItem != null) {
+                SmartImage(
+                    model = selectedItem.imageUrl,
+                    contentDescription = selectedItem.title,
+                    modifier = Modifier.size(68.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    targetSize = SmartImageCompactListTargetSize
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    if (selectedItem == null) "YOUR MUSIC" else "CURRENT SELECTION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    selectedItem?.title ?: "All music",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = RoundedSans,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 2
+                )
+                Text(
+                    selectedItem?.subtitle ?: "Your complete listening history",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    maxLines = 2
+                )
+            }
+            if (selectedItem != null) {
+                TextButton(onClick = onClear) { Text("Clear") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DistributionRangeSelector(
+    selected: StatsTimeRange,
+    onSelected: (StatsTimeRange) -> Unit
+) {
+    val ranges = StatsTimeRange.entries
+    val selectedIndex = ranges.indexOf(selected).coerceAtLeast(0)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ranges.forEachIndexed { index, range ->
+                val label = range.name.replace('_', ' ').uppercase(java.util.Locale.getDefault())
+                TabAnimation(
+                    index = index,
+                    selectedIndex = selectedIndex,
+                    onClick = { onSelected(range) },
+                    selectedColor = MaterialTheme.colorScheme.primary,
+                    onSelectedColor = MaterialTheme.colorScheme.onPrimary,
+                    unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title = label
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DistributionHeroCard(
+    label: String,
+    value: String,
+    footer: String,
+    icon: ImageVector,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(19.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge, color = contentColor, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontFamily = RoundedSans,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 30.sp,
+                color = contentColor,
+                maxLines = 1
+            )
+            Text(footer, style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.85f))
+        }
+    }
+}
+
+@Composable
+private fun DistributionQuickStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = RoundedSans,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun DistributionSectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleLarge,
+        fontFamily = RoundedSans,
+        fontWeight = FontWeight.ExtraBold,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+}
 
 @Composable
 private fun RankingRow(
