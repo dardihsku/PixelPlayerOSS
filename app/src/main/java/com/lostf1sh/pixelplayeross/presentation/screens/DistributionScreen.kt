@@ -1140,7 +1140,7 @@ private fun DistributionComparisonSection(
                 secondText = formatListeningDurationCompact(if (comparison.activeDays > 0) comparison.totalDurationMs / comparison.activeDays else 0L)
             )
             if (albumTrackComparisons.isNotEmpty()) {
-                Divider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f))
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f))
                 DistributionSectionTitle("Track-by-track")
                 val firstTrackCount = albumTrackComparisons.count { it.inFirstAlbum }
                 val secondTrackCount = albumTrackComparisons.count { it.inSecondAlbum }
