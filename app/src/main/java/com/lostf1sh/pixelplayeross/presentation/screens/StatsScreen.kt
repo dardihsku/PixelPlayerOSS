@@ -530,7 +530,7 @@ fun StatsScreen(
                     .fillMaxWidth()
                     .zIndex(5f)
             ) {
-                val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                val headerContainerColor = MaterialTheme.colorScheme.primaryContainer
                 Column(
                     modifier = Modifier
                         .background(headerContainerColor)
