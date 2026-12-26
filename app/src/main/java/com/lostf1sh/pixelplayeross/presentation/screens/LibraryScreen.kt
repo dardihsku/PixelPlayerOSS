@@ -2220,7 +2220,7 @@ fun LibraryScreen(
             visible = showBatchEditSheet,
             songs = selectedSongs,
             onDismiss = { showBatchEditSheet = false },
-            onSave = { songs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate ->
+            onSave = { songs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate, customMetadataChanges ->
                 playerViewModel.saveBatchMetadata(
                     songs = songs,
                     title = title,
@@ -2234,7 +2234,8 @@ fun LibraryScreen(
                     discNumber = discNumber,
                     replayGainTrackGainDb = replayGainTrackGainDb,
                     replayGainAlbumGainDb = replayGainAlbumGainDb,
-                    coverArtUpdate = coverArtUpdate
+                    coverArtUpdate = coverArtUpdate,
+                    customMetadataChanges = customMetadataChanges
                 )
                 clearResolvedCategorySelection()
             }
