@@ -316,7 +316,9 @@ class PlaybackStatsRepository @Inject constructor(
             .flatMap { songId -> GenreParser.split(songMap[songId]?.genre) }
             .distinctBy { GenreParser.key(it) }
             .size
-        val averagePlaysPerSong = if (uniqueSongs > 0) totalPlays.toDouble() / uniqueSongs.toDouble() else 0.0
+        val averagePlaysPerSong = if (segmentsBySong.isNotEmpty()) {
+            segmentsBySong.values.sumOf { it.size }.toDouble() / segmentsBySong.size.toDouble()
+        } else 0.0
         val mostReplayedSongInDay = segmentsBySong.entries
             .flatMap { (songId, songSegments) ->
                 songSegments.map { segment ->
