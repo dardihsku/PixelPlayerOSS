@@ -419,6 +419,39 @@ class PlaybackStatsRepositoryTest {
         }
     }
 
+    @Test
+    fun `summary exposes real diversity and most replayed song in a day`() = runTest {
+        val repository = createRepository()
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.of(2026, 4, 10)
+        val first = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val second = day.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val third = day.atTime(15, 0).atZone(zone).toInstant().toEpochMilli()
+        val songs = listOf(
+            song("song-1", artist = "Artist One", genre = "Rock"),
+            song("song-2", artist = "Artist Two", genre = "Jazz")
+        )
+        val summary = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.ALL,
+            songs = songs,
+            allEvents = listOf(
+                event("song-1", first, 60_000L),
+                event("song-1", second, 90_000L),
+                event("song-2", third, 120_000L)
+            ),
+            nowMillis = third + 60_000L
+        )
+
+        assertThat(summary.uniqueArtists).isEqualTo(2)
+        assertThat(summary.uniqueAlbums).isEqualTo(1)
+        assertThat(summary.uniqueGenres).isEqualTo(2)
+        assertThat(summary.averagePlaysPerSong).isEqualTo(1.5)
+        assertThat(summary.mostReplayedSongInDay?.songId).isEqualTo("song-1")
+        assertThat(summary.mostReplayedSongInDay?.playCount).isEqualTo(2)
+        assertThat(summary.mostReplayedSongInDay?.date).isEqualTo(day)
+        assertThat(summary.mostDiverseMonth?.uniqueGenres).isEqualTo(2)
+    }
+
     private fun withDefaultLocale(locale: Locale, block: () -> Unit) {
         val previous = Locale.getDefault()
         Locale.setDefault(locale)
