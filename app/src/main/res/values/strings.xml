@@ -223,6 +223,10 @@
     <string name="backup_manifest_schema_v">v%1$d</string>
     <string name="backup_manifest_device_line">%1$s %2$s</string>
 
+    <string name="batch_edit_title">Title</string>
+    <string name="batch_edit_lyrics">Lyrics</string>
+    <string name="batch_edit_track_number">Track number</string>
+    <string name="batch_edit_disc_number">Disc number</string>
     <string name="batch_edit_toolbar_title">Edit %d Songs</string>
     <string name="batch_edit_info_message">Only modified fields will be updated. Leave fields empty to keep existing values.</string>
     <string name="batch_edit_mixed_values">(Mixed values)</string>
