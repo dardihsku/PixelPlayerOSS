@@ -329,12 +329,19 @@ class DistributionViewModel @Inject constructor(
                     val albumTrackComparisons = if (
                         item?.scope == "album" && comparisonItem?.scope == "album"
                     ) {
-                        val firstAlbumSongs = librarySongs.filter { it.albumId.toString() == item?.value.orEmpty() }
-                        val secondAlbumSongs = librarySongs.filter { it.albumId.toString() == comparisonItem?.value.orEmpty() }
+                        val firstAlbumSongs = librarySongs.filter {
+                            it.albumId.toString() == item?.value.orEmpty() || it.album.equals(item?.value.orEmpty(), true)
+                        }
+                        val secondAlbumSongs = librarySongs.filter {
+                            it.albumId.toString() == comparisonItem?.value.orEmpty() || it.album.equals(comparisonItem?.value.orEmpty(), true)
+                        }
                         val firstStats = summary.songs.associateBy { it.songId }
                         val secondStats = comparisonSummary?.songs.orEmpty().associateBy { it.songId }
-                        val firstByTitle = firstAlbumSongs.associateBy { it.title.trim().lowercase() }
-                        val secondByTitle = secondAlbumSongs.associateBy { it.title.trim().lowercase() }
+                        val trackKey: (com.lostf1sh.pixelplayeross.data.model.Song) -> String = {
+                            "${it.title.trim().lowercase()}|${it.displayArtist.trim().lowercase()}"
+                        }
+                        val firstByTitle = firstAlbumSongs.associateBy(trackKey)
+                        val secondByTitle = secondAlbumSongs.associateBy(trackKey)
                         (firstByTitle.keys + secondByTitle.keys).mapNotNull { key ->
                             val firstSong = firstByTitle[key]
                             val secondSong = secondByTitle[key]
@@ -353,8 +360,8 @@ class DistributionViewModel @Inject constructor(
                                 secondPlayCount = secondPlayback?.playCount ?: 0
                             )
                         }.sortedBy { track ->
-                            (firstAlbumSongs.firstOrNull { it.title.equals(track.title, true) }?.trackNumber
-                                ?: secondAlbumSongs.firstOrNull { it.title.equals(track.title, true) }?.trackNumber
+                            (firstAlbumSongs.firstOrNull { it.title.equals(track.title, true) && it.displayArtist.equals(track.artist, true) }?.trackNumber
+                                ?: secondAlbumSongs.firstOrNull { it.title.equals(track.title, true) && it.displayArtist.equals(track.artist, true) }?.trackNumber
                                 ?: Int.MAX_VALUE)
                         }
                     } else emptyList()
