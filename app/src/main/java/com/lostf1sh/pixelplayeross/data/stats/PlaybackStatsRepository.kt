@@ -893,9 +893,9 @@ class PlaybackStatsRepository @Inject constructor(
             "genre" -> songs.filter { song -> GenreParser.split(song.genre).any { it.equals(value.orEmpty(), true) } }
             else -> songs
         }
-        val startBound = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val startBound = minOf(startDate.atStartOfDay(zone).toInstant().toEpochMilli(), nowMillis)
         val requestedEnd = endDateInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val endBound = minOf(requestedEnd, nowMillis)
+        val endBound = maxOf(startBound, minOf(requestedEnd, nowMillis))
         buildSummaryFromEvents(
             range = StatsTimeRange.ALL,
             songs = scopedSongs,
