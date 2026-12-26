@@ -337,6 +337,7 @@ fun DistributionScreen(
                         primary = summary,
                         comparisonTitle = comparisonItem.title,
                         comparison = comparisonSummary,
+                        albumTrackComparisons = if (state.selectedItem?.scope == "album" && comparisonItem.scope == "album") state.albumTrackComparisons else emptyList(),
                         onClear = viewModel::clearComparison
                     )
                 } else if (state.comparisonError) {
@@ -826,6 +827,7 @@ private fun DistributionComparisonSection(
     comparisonTitle: String,
     comparison: com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary,
     subtitle: String = "Same date range · compare listening",
+    albumTrackComparisons: List<DistributionViewModel.AlbumTrackComparison> = emptyList(),
     onClear: () -> Unit
 ) {
     Card(
@@ -921,6 +923,43 @@ private fun DistributionComparisonSection(
                 firstText = formatListeningDurationCompact(if (primary.activeDays > 0) primary.totalDurationMs / primary.activeDays else 0L),
                 secondText = formatListeningDurationCompact(if (comparison.activeDays > 0) comparison.totalDurationMs / comparison.activeDays else 0L)
             )
+            if (albumTrackComparisons.isNotEmpty()) {
+                Divider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f))
+                DistributionSectionTitle("Track-by-track")
+                Text(
+                    "Every track in both albums · unplayed tracks are included as 0.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                albumTrackComparisons.forEach { track ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)).padding(9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SmartImage(
+                            model = track.albumArtUri,
+                            contentDescription = track.title,
+                            modifier = Modifier.size(38.dp),
+                            shape = RoundedCornerShape(7.dp),
+                            targetSize = SmartImageCompactListTargetSize
+                        )
+                        Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(track.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(track.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                        Column(Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
+                            Text(formatListeningDurationCompact(track.firstDurationMs), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text("${track.firstPlayCount} plays · A", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Column(Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
+                            Text(formatListeningDurationCompact(track.secondDurationMs), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text("${track.secondPlayCount} plays · B", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                        }
+                    }
+                }
+            }
         }
     }
 }
