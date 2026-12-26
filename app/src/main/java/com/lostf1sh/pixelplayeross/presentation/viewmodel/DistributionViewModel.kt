@@ -293,6 +293,28 @@ class DistributionViewModel @Inject constructor(
                     val artistImages = musicRepository.getAllArtistsOnce()
                         .mapNotNull { artist -> artist.effectiveImageUrl?.let { artist.name to it } }
                         .toMap()
+                    val summary = if (item == null) {
+                        playbackStatsRepository.loadSummary(range, songs, nowMillis)
+                    } else {
+                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs, nowMillis)
+                    }
+                    val breakdown = playbackStatsRepository.loadDistributionBreakdown(
+                        scope = item?.scope,
+                        value = item?.value,
+                        range = range,
+                        songs = songs,
+                        nowMillis = nowMillis
+                    )
+                    val comparisonSummary = try {
+                        comparisonItem?.let {
+                            playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs, nowMillis)
+                        }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Exception) {
+                        Timber.w(error, "Failed to load item comparison")
+                        null
+                    }
                     val albumTrackComparisons = if (
                         item?.scope == "album" && comparisonItem?.scope == "album"
                     ) {
@@ -324,28 +346,6 @@ class DistributionViewModel @Inject constructor(
                                 ?: Int.MAX_VALUE)
                         }
                     } else emptyList()
-                    val summary = if (item == null) {
-                        playbackStatsRepository.loadSummary(range, songs, nowMillis)
-                    } else {
-                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs, nowMillis)
-                    }
-                    val breakdown = playbackStatsRepository.loadDistributionBreakdown(
-                        scope = item?.scope,
-                        value = item?.value,
-                        range = range,
-                        songs = songs,
-                        nowMillis = nowMillis
-                    )
-                    val comparisonSummary = try {
-                        comparisonItem?.let {
-                            playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs, nowMillis)
-                        }
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (error: Exception) {
-                        Timber.w(error, "Failed to load item comparison")
-                        null
-                    }
                     val periodSummary = try {
                         if (previousAnchorDate == null) null
                         else if (item == null) {
