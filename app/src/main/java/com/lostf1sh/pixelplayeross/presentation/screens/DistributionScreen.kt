@@ -18,6 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
@@ -80,6 +84,53 @@ fun DistributionScreen(
     var usePlayCount by remember { mutableStateOf(false) }
     var selectedMix by remember { mutableStateOf("Songs") }
     var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
+    var customPickerStep by remember { mutableStateOf(0) }
+    var customFirstStart by remember { mutableStateOf<LocalDate?>(null) }
+    var customFirstEnd by remember { mutableStateOf<LocalDate?>(null) }
+
+    if (customPickerStep in 1..2) {
+        key(customPickerStep) {
+            val rangePickerState = rememberDateRangePickerState()
+            DatePickerDialog(
+                onDismissRequest = { customPickerStep = 0 },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val startMillis = rangePickerState.selectedStartDateMillis
+                            val endMillis = rangePickerState.selectedEndDateMillis
+                            if (startMillis != null && endMillis != null) {
+                                val startDate = java.time.Instant.ofEpochMilli(startMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                                val endDate = java.time.Instant.ofEpochMilli(endMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                                if (customPickerStep == 1) {
+                                    customFirstStart = startDate
+                                    customFirstEnd = endDate
+                                    customPickerStep = 2
+                                } else {
+                                    val firstStart = customFirstStart
+                                    val firstEnd = customFirstEnd
+                                    if (firstStart != null && firstEnd != null) {
+                                        viewModel.compareCustomRanges(firstStart, firstEnd, startDate, endDate)
+                                    }
+                                    customPickerStep = 0
+                                }
+                            }
+                        },
+                        enabled = rangePickerState.selectedStartDateMillis != null && rangePickerState.selectedEndDateMillis != null
+                    ) { Text(if (customPickerStep == 1) "Next" else "Compare") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { customPickerStep = 0 }) { Text("Cancel") }
+                }
+            ) {
+                DateRangePicker(
+                    state = rangePickerState,
+                    title = { Text(if (customPickerStep == 1) "Choose period A" else "Choose period B") },
+                    showModeToggle = false,
+                    modifier = Modifier.fillMaxWidth().height(500.dp)
+                )
+            }
+        }
+    }
 
     Column(
         modifier = if (embedded) {
@@ -246,6 +297,18 @@ fun DistributionScreen(
                 label = { Text(if (state.periodComparisonEnabled) "Hide period comparison" else "Compare with previous period") }
             )
         }
+        FilterChip(
+            selected = state.customRangeComparison != null,
+            onClick = { customPickerStep = 1 },
+            label = { Text("Compare custom date ranges") }
+        )
+        if (state.customRangeLoading) {
+            Text("Loading custom comparison…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (state.customRangeError) {
+            Text("Couldn't load those date ranges. Check that each end date is on or after its start date.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+
 
         if (state.isLoading) {
             CircularProgressIndicator()
@@ -393,6 +456,16 @@ fun DistributionScreen(
                         }
                     }
                 }
+            }
+            state.customRangeComparison?.let { custom ->
+                DistributionComparisonSection(
+                    primaryTitle = "A · ${custom.firstStart} – ${custom.firstEnd}",
+                    primary = custom.firstSummary,
+                    comparisonTitle = "B · ${custom.secondStart} – ${custom.secondEnd}",
+                    comparison = custom.secondSummary,
+                    subtitle = "Custom date ranges · same selected item",
+                    onClear = viewModel::clearCustomRangeComparison
+                )
             }
             val comparisonItem = state.comparisonItem
             val comparisonSummary = state.comparisonSummary
