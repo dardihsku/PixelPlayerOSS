@@ -251,6 +251,7 @@ private data class PendingBatchMetadataEdit(
     val replayGainTrackGainDb: String?,
     val replayGainAlbumGainDb: String?,
     val coverArtUpdate: CoverArtUpdate?,
+    val customMetadataChanges: CustomMetadataChanges,
     val onSelectionFinished: () -> Unit
 )
 
@@ -4465,6 +4466,7 @@ class PlayerViewModel @Inject constructor(
         replayGainTrackGainDb: String?,
         replayGainAlbumGainDb: String?,
         coverArtUpdate: CoverArtUpdate?,
+        customMetadataChanges: CustomMetadataChanges = CustomMetadataChanges(),
         onSelectionFinished: () -> Unit = multiSelectionStateHolder::clearSelection
     ) {
         viewModelScope.launch {
@@ -4503,6 +4505,7 @@ class PlayerViewModel @Inject constructor(
                             replayGainTrackGainDb = replayGainTrackGainDb,
                             replayGainAlbumGainDb = replayGainAlbumGainDb,
                             coverArtUpdate = coverArtUpdate,
+                            customMetadataChanges = customMetadataChanges,
                             onSelectionFinished = onSelectionFinished
                         )
                         _writePermissionRequest.emit(intentSender)
@@ -4514,7 +4517,7 @@ class PlayerViewModel @Inject constructor(
             performBatchMetadataEdit(
                 songs, title, artist, album, albumArtist, composer, genre, lyrics,
                 trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate,
-                onSelectionFinished
+                customMetadataChanges, onSelectionFinished
             )
         }
     }
@@ -4533,6 +4536,7 @@ class PlayerViewModel @Inject constructor(
         replayGainTrackGainDb: String?,
         replayGainAlbumGainDb: String?,
         coverArtUpdate: CoverArtUpdate?,
+        customMetadataChanges: CustomMetadataChanges,
         onSelectionFinished: () -> Unit
     ) {
         var successCount = 0
@@ -4555,7 +4559,8 @@ class PlayerViewModel @Inject constructor(
                 newDiscNumber = discNumber ?: song.discNumber,
                 newReplayGainTrackGainDb = replayGainTrackGainDb,
                 newReplayGainAlbumGainDb = replayGainAlbumGainDb,
-                coverArtUpdate = coverArtUpdate
+                coverArtUpdate = coverArtUpdate,
+                customMetadataChanges = customMetadataChanges
             )
 
             if (result.success && result.updatedSong != null) {
@@ -4722,6 +4727,7 @@ class PlayerViewModel @Inject constructor(
                     batchMetadata.replayGainTrackGainDb,
                     batchMetadata.replayGainAlbumGainDb,
                     batchMetadata.coverArtUpdate,
+                    batchMetadata.customMetadataChanges,
                     batchMetadata.onSelectionFinished
                 )
             }
