@@ -731,6 +731,7 @@ fun ArtistDetailScreen(
         EditMultipleSongsSheet(
             visible = true,
             songs = artistSongs,
+            showCoverArtEditor = false,
             onDismiss = { showArtistBatchEditSheet = false },
             onSave = { selectedSongs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, trackGain, albumGain, coverArtUpdate, customMetadataChanges ->
                 playerViewModel.saveBatchMetadata(
