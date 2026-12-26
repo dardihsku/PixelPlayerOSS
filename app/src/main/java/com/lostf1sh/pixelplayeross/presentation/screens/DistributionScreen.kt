@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -508,6 +509,29 @@ fun DistributionScreen(
                     }
                 }
 
+                val busiestHours = breakdown.hours
+                    .filter { it.totalDurationMs > 0L }
+                    .sortedByDescending { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                    .take(6)
+                if (busiestHours.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Most active hours", style = MaterialTheme.typography.titleSmall, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                            busiestHours.chunked(2).forEach { rowHours ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rowHours.forEach { hour ->
+                                        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(9.dp)) {
+                                            Text(String.format(java.util.Locale.getDefault(), "%02d:00", hour.hour), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Text(if (usePlayCount) "${hour.playCount} plays" else formatListeningDurationCompact(hour.totalDurationMs), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                    if (rowHours.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+
                 DistributionSectionTitle("By weekday")
                 val weekdayValues = breakdown.weekdays.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
                 val maxWeekday = (weekdayValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
@@ -558,7 +582,8 @@ fun DistributionScreen(
 
             DistributionSectionTitle("Top songs")
             summary.topSongs.take(10).forEachIndexed { index, song ->
-                val share = if (summary.totalDurationMs > 0L) song.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0 else 0.0
+                val albumShare = if (song.albumTotalDurationMs > 0L) song.totalDurationMs.toDouble() / song.albumTotalDurationMs.toDouble() * 100.0 else 0.0
+                val overallShare = if (summary.totalDurationMs > 0L) song.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0 else 0.0
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -576,7 +601,12 @@ fun DistributionScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(song.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                             Text(song.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            Text(String.format(java.util.Locale.getDefault(), "%.1f%% of all listening", share), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(song.album.ifBlank { "Unknown album" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(
+                                String.format(java.util.Locale.getDefault(), "%.1f%% of album · %.1f%% overall", albumShare, overallShare),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                         Text(if (usePlayCount) "${song.playCount} plays" else formatListeningDurationCompact(song.totalDurationMs), style = MaterialTheme.typography.labelLarge)
                     }
