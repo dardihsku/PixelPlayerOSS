@@ -136,6 +136,8 @@ private fun EditMultipleSongsContent(
     var replayGainAlbumGainDb by remember { mutableStateOf<String?>(null) }
     var rating by remember { mutableStateOf("") }
     var mood by remember { mutableStateOf("") }
+    var customTagKey by remember { mutableStateOf("") }
+    var customTagValue by remember { mutableStateOf("") }
     var coverArtUpdate by remember { mutableStateOf<CoverArtUpdate?>(null) }
 
     var coverArtPreview by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -419,7 +421,7 @@ private fun EditMultipleSongsContent(
                 item {
                     BatchEditField(
                         value = rating,
-                        onValueChange = { rating = it.filter(Char::isDigit).take(1) },
+                        onValueChange = { rating = it.filter { character -> character in '0'..'5' }.take(1) },
                         label = "Rating (0–5)",
                         placeholder = "Leave blank to keep each rating",
                         icon = Icons.Rounded.Star,
@@ -437,6 +439,32 @@ private fun EditMultipleSongsContent(
                         label = "Mood",
                         placeholder = "e.g. Chill, Energetic, Focus",
                         icon = Icons.Rounded.Label,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape
+                    )
+                }
+
+                item {
+                    BatchEditField(
+                        value = customTagKey,
+                        onValueChange = { customTagKey = it },
+                        label = "Custom tag name",
+                        placeholder = "e.g. ENERGY, OCCASION, SOURCE",
+                        icon = Icons.Rounded.Label,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape
+                    )
+                }
+
+                item {
+                    BatchEditField(
+                        value = customTagValue,
+                        onValueChange = { customTagValue = it },
+                        label = "Custom tag value",
+                        placeholder = "Value for the custom tag",
+                        icon = Icons.Rounded.Edit,
                         tint = MaterialTheme.colorScheme.secondary,
                         textFieldColors = textFieldColors,
                         textFieldShape = textFieldShape
@@ -514,7 +542,12 @@ private fun EditMultipleSongsContent(
                                 coverArtUpdate,
                                 CustomMetadataChanges(
                                     rating = rating.toIntOrNull()?.takeIf { it in 0..5 }?.let { MetadataValueUpdate.Set(it) } ?: MetadataValueUpdate.Keep,
-                                    fields = mood.trim().takeIf { it.isNotEmpty() }?.let { listOf(CustomMetadataFieldUpdate("MOOD", it)) } ?: emptyList()
+                                    fields = buildList {
+                                        mood.trim().takeIf { it.isNotEmpty() }?.let { add(CustomMetadataFieldUpdate("MOOD", it)) }
+                                        if (customTagKey.isNotBlank() && customTagValue.isNotBlank()) {
+                                            add(CustomMetadataFieldUpdate(customTagKey, customTagValue))
+                                        }
+                                    }
                                 )
                             )
                         },
