@@ -540,6 +540,10 @@ class SongMetadataEditor(
             }
             if (fileWriteFailure != null) return@withContext fileWriteFailure
 
+            val releaseYear = validatedCustomMetadataChanges.fields
+                .firstOrNull { it.key.equals("DATE", ignoreCase = true) }
+                ?.value?.trim()?.take(4)?.toIntOrNull()?.takeIf { it in 1000..9999 }
+
             val mediaStoreSuccess = updateMediaStoreMetadata(
                 songId = songId,
                 title = newTitle,
@@ -548,7 +552,8 @@ class SongMetadataEditor(
                 albumArtist = newAlbumArtist,
                 genre = trimmedGenre,
                 trackNumber = newTrackNumber,
-                discNumber = newDiscNumber
+                discNumber = newDiscNumber,
+                year = releaseYear
             )
             if (!mediaStoreSuccess) {
                 Timber.w("MediaStore update failed, but file was updated for songId: $songId")
@@ -564,6 +569,9 @@ class SongMetadataEditor(
                 trackNumber = newTrackNumber,
                 discNumber = newDiscNumber
             )
+            if (releaseYear != null) {
+                musicDao.updateSongYear(songId, releaseYear)
+            }
 
             coverArtUpdate?.let {
                 AlbumArtUtils.clearCacheForSong(context, songId)
@@ -1378,7 +1386,8 @@ class SongMetadataEditor(
         albumArtist: String?,
         genre: String,
         trackNumber: Int,
-        discNumber: Int?
+        discNumber: Int?,
+        year: Int?
     ): Boolean {
         return try {
             val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
@@ -1388,6 +1397,7 @@ class SongMetadataEditor(
                 put(MediaStore.Audio.Media.ARTIST, artist)
                 put(MediaStore.Audio.Media.ALBUM, album)
                 put(MediaStore.Audio.Media.GENRE, genre)
+                year?.let { put(MediaStore.Audio.Media.YEAR, it) }
                 val encodedTrack = ((discNumber ?: 0) * 1000) + trackNumber
                 put(MediaStore.Audio.Media.TRACK, encodedTrack)
                 put(MediaStore.Audio.Media.DATE_MODIFIED, System.currentTimeMillis() / 1000)
