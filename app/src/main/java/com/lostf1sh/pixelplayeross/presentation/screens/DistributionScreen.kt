@@ -75,6 +75,7 @@ fun DistributionScreen(
     val summary = state.summary
     val breakdown = state.breakdown
     var usePlayCount by remember { mutableStateOf(false) }
+    var selectedMix by remember { mutableStateOf("Songs") }
     var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
 
     Column(
@@ -300,6 +301,37 @@ fun DistributionScreen(
                     )
                 }
             }
+            DistributionSectionTitle(
+                if (state.selectedItem == null) "Overall music distribution" else "Selected item distribution"
+            )
+            Text(
+                "Explore how your listening is divided across your library.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Songs", "Albums", "Artists", "Genres").forEach { dimension ->
+                    FilterChip(
+                        selected = selectedMix == dimension,
+                        onClick = { selectedMix = dimension },
+                        label = { Text(dimension) }
+                    )
+                }
+            }
+            val mixEntries = when (selectedMix) {
+                "Albums" -> summary.topAlbums.map { it.album to it.totalDurationMs }
+                "Artists" -> summary.topArtists.map { it.artist to it.totalDurationMs }
+                "Genres" -> summary.topGenres.map { it.genre to it.totalDurationMs }
+                else -> summary.topSongs.map { it.title to it.totalDurationMs }
+            }
+            DistributionMixSection(
+                title = "$selectedMix listening share",
+                entries = mixEntries,
+                totalDurationMs = summary.totalDurationMs
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = !usePlayCount,
@@ -543,7 +575,7 @@ private fun DistributionSelectionCard(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    if (selectedItem == null) "YOUR MUSIC" else "CURRENT SELECTION",
+                    if (selectedItem == null) "OVERALL DISTRIBUTION" else "CURRENT SELECTION",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
                     fontWeight = FontWeight.Bold
@@ -566,6 +598,62 @@ private fun DistributionSelectionCard(
             if (selectedItem != null) {
                 TextButton(onClick = onClear) { Text("Clear") }
             }
+        }
+    }
+}
+
+@Composable
+private fun DistributionMixSection(
+    title: String,
+    entries: List<Pair<String, Long>>,
+    totalDurationMs: Long
+) {
+    if (entries.isEmpty()) return
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DistributionSectionTitle(title)
+            entries.take(8).forEach { (name, duration) ->
+                val share = if (totalDurationMs > 0L) {
+                    (duration.toDouble() / totalDurationMs.toDouble() * 100.0).toInt().coerceIn(0, 100)
+                } else 0
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            name,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1
+                        )
+                        Text(
+                            "$share%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(share / 100f).height(8.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
+            }
+            Text(
+                "Percentages use total listening time for the selected period.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
