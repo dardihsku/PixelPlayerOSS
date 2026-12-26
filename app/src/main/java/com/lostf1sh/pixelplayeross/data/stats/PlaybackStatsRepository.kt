@@ -846,6 +846,39 @@ class PlaybackStatsRepository @Inject constructor(
         )
     }
 
+    /** Builds an exact calendar-date summary for custom comparisons. End date is inclusive. */
+    suspend fun loadCustomSummary(
+        scope: String?,
+        value: String?,
+        startDate: LocalDate,
+        endDateInclusive: LocalDate,
+        songs: List<Song>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
+        require(!endDateInclusive.isBefore(startDate)) { "End date must not be before start date." }
+        val zone = ZoneId.systemDefault()
+        val scopedSongs = when (scope?.lowercase(Locale.ROOT)) {
+            "song" -> songs.filter { it.id == value }
+            "album" -> songs.filter { it.albumId.toString() == value || it.album.equals(value.orEmpty(), true) }
+            "artist" -> songs.filter { song ->
+                statsArtistNames(song).any { it.equals(value.orEmpty(), true) } || song.artistId.toString() == value
+            }
+            "genre" -> songs.filter { song -> GenreParser.split(song.genre).any { it.equals(value.orEmpty(), true) } }
+            else -> songs
+        }
+        val startBound = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val requestedEnd = endDateInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val endBound = minOf(requestedEnd, nowMillis)
+        buildSummaryFromEvents(
+            range = StatsTimeRange.ALL,
+            songs = scopedSongs,
+            nowMillis = nowMillis,
+            allEvents = reconcileEventsWithSongs(songs, readEvents()),
+            zoneId = zone,
+            periodBounds = startBound to endBound
+        )
+    }
+
     /**
      * Detailed Distribution buckets. Durations are split across local hour/day boundaries;
      * each play is counted once in the hour and date where its recorded interval ends.
