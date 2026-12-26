@@ -44,6 +44,8 @@ class DistributionViewModel @Inject constructor(
         val title: String,
         val artist: String,
         val albumArtUri: String?,
+        val inFirstAlbum: Boolean,
+        val inSecondAlbum: Boolean,
         val firstDurationMs: Long,
         val firstPlayCount: Int,
         val secondDurationMs: Long,
@@ -319,8 +321,8 @@ class DistributionViewModel @Inject constructor(
                         item?.scope == "album" && comparisonItem?.scope == "album"
                     ) {
                         val librarySongs = musicRepository.getAllSongsOnce()
-                        val firstAlbumSongs = librarySongs.filter { it.albumId.toString() == item.value }
-                        val secondAlbumSongs = librarySongs.filter { it.albumId.toString() == comparisonItem.value }
+                        val firstAlbumSongs = librarySongs.filter { it.albumId.toString() == item?.value.orEmpty() }
+                        val secondAlbumSongs = librarySongs.filter { it.albumId.toString() == comparisonItem?.value.orEmpty() }
                         val firstStats = summary.songs.associateBy { it.songId }
                         val secondStats = comparisonSummary?.songs.orEmpty().associateBy { it.songId }
                         val firstByTitle = firstAlbumSongs.associateBy { it.title.trim().lowercase() }
@@ -335,6 +337,8 @@ class DistributionViewModel @Inject constructor(
                                 title = song.title,
                                 artist = song.displayArtist,
                                 albumArtUri = song.albumArtUriString,
+                                inFirstAlbum = firstSong != null,
+                                inSecondAlbum = secondSong != null,
                                 firstDurationMs = firstPlayback?.totalDurationMs ?: 0L,
                                 firstPlayCount = firstPlayback?.playCount ?: 0,
                                 secondDurationMs = secondPlayback?.totalDurationMs ?: 0L,
