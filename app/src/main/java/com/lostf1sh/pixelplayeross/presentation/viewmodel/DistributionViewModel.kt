@@ -52,6 +52,15 @@ class DistributionViewModel @Inject constructor(
         val secondPlayCount: Int
     )
 
+    data class CustomRangeComparison(
+        val firstStart: java.time.LocalDate,
+        val firstEnd: java.time.LocalDate,
+        val firstSummary: PlaybackStatsSummary,
+        val secondStart: java.time.LocalDate,
+        val secondEnd: java.time.LocalDate,
+        val secondSummary: PlaybackStatsSummary
+    )
+
     data class UiState(
         val query: String = "",
         val results: List<SearchEntry> = emptyList(),
@@ -67,6 +76,9 @@ class DistributionViewModel @Inject constructor(
         val artistIds: Map<String, Long> = emptyMap(),
         val albumTrackCounts: Map<String, Int> = emptyMap(),
         val albumTrackComparisons: List<AlbumTrackComparison> = emptyList(),
+        val customRangeComparison: CustomRangeComparison? = null,
+        val customRangeLoading: Boolean = false,
+        val customRangeError: Boolean = false,
         val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
         val summary: PlaybackStatsSummary? = null,
         val breakdown: PlaybackDistributionBreakdown? = null,
@@ -162,6 +174,9 @@ class DistributionViewModel @Inject constructor(
                 comparisonItem = null,
                 comparisonSummary = null,
                 comparisonError = false,
+                customRangeComparison = null,
+                customRangeError = false,
+                customRangeLoading = false,
                 isChoosingComparison = false,
                 query = entry.title,
                 results = emptyList(),
@@ -219,6 +234,41 @@ class DistributionViewModel @Inject constructor(
                 results = emptyList()
             )
         }
+    }
+
+    fun compareCustomRanges(
+        firstStart: java.time.LocalDate,
+        firstEnd: java.time.LocalDate,
+        secondStart: java.time.LocalDate,
+        secondEnd: java.time.LocalDate
+    ) {
+        if (firstEnd.isBefore(firstStart) || secondEnd.isBefore(secondStart)) {
+            _uiState.update { it.copy(customRangeError = true, customRangeLoading = false) }
+            return
+        }
+        val item = _uiState.value.selectedItem
+        viewModelScope.launch {
+            _uiState.update { it.copy(customRangeLoading = true, customRangeError = false, customRangeComparison = null) }
+            try {
+                val comparison = withContext(dispatchers.io) {
+                    val playedSongIds = playbackStatsRepository.loadPlayedSongIds()
+                    val songs = if (playedSongIds.isEmpty()) emptyList() else musicRepository.getSongsByIdsOnce(playedSongIds)
+                    val first = playbackStatsRepository.loadCustomSummary(item?.scope, item?.value, firstStart, firstEnd, songs)
+                    val second = playbackStatsRepository.loadCustomSummary(item?.scope, item?.value, secondStart, secondEnd, songs)
+                    CustomRangeComparison(firstStart, firstEnd, first, secondStart, secondEnd, second)
+                }
+                _uiState.update { it.copy(customRangeComparison = comparison, customRangeLoading = false, customRangeError = false) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                Timber.e(error, "Failed to load custom date range comparison")
+                _uiState.update { it.copy(customRangeComparison = null, customRangeLoading = false, customRangeError = true) }
+            }
+        }
+    }
+
+    fun clearCustomRangeComparison() {
+        _uiState.update { it.copy(customRangeComparison = null, customRangeLoading = false, customRangeError = false) }
     }
 
     fun retryCurrentSummary() {
