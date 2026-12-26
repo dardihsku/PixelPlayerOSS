@@ -520,8 +520,7 @@ class PlaybackStatsRepository @Inject constructor(
                     artist = artist,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount,
-                    albumId = firstSong?.albumId
+                    uniqueSongs = uniqueSongCount
                 )
             }
             .sortedWith(
@@ -547,7 +546,8 @@ class PlaybackStatsRepository @Inject constructor(
                     albumArtUri = firstSong?.albumArtUriString,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
+                    uniqueSongs = uniqueSongCount,
+                    albumId = firstSong?.albumId
                 )
             }
             .sortedWith(
