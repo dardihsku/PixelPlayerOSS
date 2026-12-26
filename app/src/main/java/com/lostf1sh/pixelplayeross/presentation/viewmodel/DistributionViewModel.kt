@@ -281,7 +281,7 @@ class DistributionViewModel @Inject constructor(
                     else musicRepository.getSongsByIdsOnce(playedSongIds)
                     val artistImages = musicRepository.getAllArtistsOnce()
                         .mapNotNull { artist -> artist.effectiveImageUrl?.let { artist.name to it } }
-                        .toMap(String.CASE_INSENSITIVE_ORDER)
+                        .toMap()
                     val summary = if (item == null) {
                         playbackStatsRepository.loadSummary(range, songs, nowMillis)
                     } else {
