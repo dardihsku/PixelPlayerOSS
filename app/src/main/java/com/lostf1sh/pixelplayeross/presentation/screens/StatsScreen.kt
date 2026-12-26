@@ -421,6 +421,7 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
                 ) {
+                    // Keep the date range in the scrollable action row below the main tabs.
                     if (selectedStatsTab != "distribution") {
                         item(key = "stats_range_selector", contentType = "stats_range_selector") {
                             RangeTabsHeader(
