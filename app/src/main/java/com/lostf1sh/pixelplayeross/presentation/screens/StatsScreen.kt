@@ -167,6 +167,7 @@ import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapStatsCard
 import com.lostf1sh.pixelplayeross.presentation.stats.displayNameRes
 import com.lostf1sh.pixelplayeross.presentation.stats.StatsDatePickerDialog
+import com.lostf1sh.pixelplayeross.presentation.screens.InsightsScreen
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.RecapEntryViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.StatsViewModel
@@ -442,6 +443,13 @@ fun StatsScreen(
                                 embedded = true
                             )
                         }
+                    } else if (selectedStatsTab == "insights") {
+                        item(key = "insights_content", contentType = "insights_content") {
+                            InsightsScreen(
+                                navController = navController,
+                                selectedRange = uiState.selectedRange
+                            )
+                        }
                     } else {
                     if (hasRecapEntries) {
                         item(key = "recap_entry", contentType = "recap_entry") {
@@ -584,6 +592,7 @@ fun StatsScreen(
                         "overview" to stringResource(R.string.tab_overview),
                         "recap" to stringResource(R.string.tab_recap),
                         "distribution" to stringResource(R.string.tab_distribution),
+                        "insights" to "Insights",
                         "history" to stringResource(R.string.tab_history)
                     )
                     val selectedStatsTabIndex = statsTabs.indexOfFirst { it.first == selectedStatsTab }.coerceAtLeast(0)
