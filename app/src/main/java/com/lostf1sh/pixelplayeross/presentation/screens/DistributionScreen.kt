@@ -550,7 +550,7 @@ fun DistributionScreen(
                 }
 
                 DistributionSectionTitle("By weekday")
-                val weekdayValues = breakdown.weekdays.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val weekdayValues = breakdown.weekdays.map { it.totalDurationMs }
                 val maxWeekday = (weekdayValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
