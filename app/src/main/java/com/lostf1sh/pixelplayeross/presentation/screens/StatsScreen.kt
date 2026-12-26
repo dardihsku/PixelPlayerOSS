@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -166,7 +167,6 @@ import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.recap.RecapStatsCard
 import com.lostf1sh.pixelplayeross.presentation.stats.displayNameRes
-import com.lostf1sh.pixelplayeross.presentation.stats.StatsCalendarModeDialog
 import com.lostf1sh.pixelplayeross.presentation.stats.StatsDatePickerDialog
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.RecapEntryViewModel
@@ -196,6 +196,7 @@ private val ScreenGutter = 20.dp
 fun StatsScreen(
     navController: NavController,
     playerViewModel: PlayerViewModel,
+    paddingValues: PaddingValues = PaddingValues(),
     statsViewModel: StatsViewModel = hiltViewModel(),
     recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
 ) {
@@ -208,23 +209,9 @@ fun StatsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var showCalendarModeSelector by rememberSaveable { mutableStateOf(false) }
     var showStatsDatePicker by rememberSaveable { mutableStateOf(false) }
     var showRecapSelector by rememberSaveable { mutableStateOf(false) }
     var selectedStatsTab by rememberSaveable { mutableStateOf("overview") }
-    if (showCalendarModeSelector) {
-        StatsCalendarModeDialog(
-            onDismiss = { showCalendarModeSelector = false },
-            onStatsClick = {
-                showCalendarModeSelector = false
-                showStatsDatePicker = true
-            },
-            onRecapClick = {
-                showCalendarModeSelector = false
-                showRecapSelector = true
-            }
-        )
-    }
     if (showStatsDatePicker) {
         StatsDatePickerDialog(
             selectedDate = uiState.selectedDate,
@@ -252,7 +239,7 @@ fun StatsScreen(
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val minTopBarHeight = 62.dp + statusBarHeight
-    val maxTopBarHeight = 176.dp
+    val maxTopBarHeight = 136.dp
 
     val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
     val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
@@ -305,10 +292,10 @@ fun StatsScreen(
     }
 
     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-    val tabsHeight = 108.dp
+    val tabsHeight = 120.dp
     val distributionTabsHeight = 60.dp
     val contentHeaderHeight = if (selectedStatsTab == "distribution") distributionTabsHeight else tabsHeight
-    val contentHeaderSpacing = if (selectedStatsTab == "distribution") 12.dp else 20.dp
+    val contentHeaderSpacing = 12.dp
     val showRangeTabIndicator = false
     val tabIndicatorExtraSpacing = if (showRangeTabIndicator) 8.dp else 0.dp
     val tabContentSpacing = 20.dp
@@ -430,7 +417,7 @@ fun StatsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = currentTopBarHeightDp + contentHeaderHeight + tabIndicatorExtraSpacing + contentHeaderSpacing,
-                        bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                        bottom = MiniPlayerHeight + (paddingValues.calculateBottomPadding().takeIf { it > 0.dp } ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) + 16.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
                 ) {
@@ -530,27 +517,36 @@ fun StatsScreen(
                     .fillMaxWidth()
                     .zIndex(5f)
             ) {
-                val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
-                val backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = solidAlpha)
-
+                val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 Column(
                     modifier = Modifier
-                        .background(backgroundColor)
+                        .background(headerContainerColor)
                         .padding(bottom = 8.dp)
                 ) {
                     CollapsibleCommonTopBar(
                         title = stringResource(R.string.presentation_batch_g_stats_title),
                         collapseFraction = collapseFraction,
                         headerHeight = currentTopBarHeightDp,
-                        onBackClick = { navController.popBackStack() },
-                        containerColor = Color.Transparent,
+                        onBackClick = {},
+                        showBackButton = false,
+                        expandedTitleStartPadding = 20.dp,
+                        collapsedTitleStartPadding = 20.dp,
+                        titleStyle = TextStyle(
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp
+                        ),
+                        titleScaleRange = 1f to 0.8f,
+                        titleFontSizeRange = 40.sp to 30.sp,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        containerColor = headerContainerColor,
                         actions = {
                             FilledIconButton(
                                 modifier = Modifier.padding(end = 8.dp),
-                                onClick = { showCalendarModeSelector = true },
-                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface)
+                                onClick = { showStatsDatePicker = true },
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
                             ) {
-                                Icon(imageVector = Icons.Rounded.DateRange, contentDescription = "Listening stats and recap calendar")
+                                Icon(imageVector = Icons.Rounded.DateRange, contentDescription = "Choose stats date")
                             }
                             FilledIconButton(
                                 modifier = Modifier
@@ -558,8 +554,8 @@ fun StatsScreen(
                                 onClick = statsViewModel::requestStatsRefresh,
                                 enabled = !uiState.isLoading && !uiState.isRefreshing && !isPullRefreshAnimating,
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             ) {
                                 Icon(
@@ -580,7 +576,7 @@ fun StatsScreen(
                     PrimaryScrollableTabRow(
                         selectedTabIndex = selectedStatsTabIndex,
                         modifier = Modifier.fillMaxWidth(),
-                        edgePadding = ScreenGutter,
+                        edgePadding = 12.dp,
                         divider = {},
                         containerColor = Color.Transparent,
                         indicator = {}
@@ -603,7 +599,7 @@ fun StatsScreen(
                                 title = label
                             ) {
                                 Text(
-                                    text = label,
+                                    text = label.uppercase(Locale.getDefault()),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (index == selectedStatsTabIndex) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -933,13 +929,15 @@ private fun RangeTabsHeader(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = ScreenGutter)
             .zIndex(1f),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         PrimaryScrollableTabRow(
-            modifier = if (indicatorSpacing > 0.dp) Modifier.padding(bottom = indicatorSpacing) else Modifier,
+            modifier = if (indicatorSpacing > 0.dp) Modifier.padding(vertical = 2.dp) else Modifier,
             selectedTabIndex = selectedIndex,
-            edgePadding = 12.dp,
+            edgePadding = 8.dp,
             divider = {},
             containerColor = Color.Transparent,
             indicator = {

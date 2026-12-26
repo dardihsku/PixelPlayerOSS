@@ -720,7 +720,6 @@ class MainActivity : ComponentActivity() {
                 Screen.NavBarCrRad.route,
                 Screen.About.route,
                 Screen.Licenses.route,
-                Screen.Stats.route,
                 Screen.Recap.route,
                 Screen.EditTransition.route,
                 Screen.Experimental.route,

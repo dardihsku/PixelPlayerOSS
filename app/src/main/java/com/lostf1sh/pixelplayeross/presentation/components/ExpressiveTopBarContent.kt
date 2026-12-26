@@ -89,7 +89,7 @@ fun ExpressiveTopBarContent(
     val expandedMinWidthAxis = if (enableExpandedTitleWidthCompression) sanitizedMinWidthAxis else DefaultTopBarTitleWidthAxis
     val collapsedMinWidthAxis = if (enableCollapsedTitleWidthCompression) sanitizedMinWidthAxis else DefaultTopBarTitleWidthAxis
     val currentMinWidthAxis = lerp(expandedMinWidthAxis, collapsedMinWidthAxis, clampedFraction)
-    val titleFontWeight = FontWeight.Bold
+    val titleFontWeight = titleStyle.fontWeight ?: FontWeight.Bold
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val availableTitleWidthPx = with(density) {
