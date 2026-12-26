@@ -397,11 +397,19 @@ fun DistributionScreen(
                                     val value = if (usePlayCount) countByDate[date]?.toLong() ?: 0L else durationByDate[date] ?: 0L
                                     val intensity = if (value == 0L) 0.08f else (0.22f + 0.78f * value.toFloat() / maxDaily.toFloat()).coerceIn(0.22f, 1f)
                                     Box(
-                                        Modifier.weight(1f).height(13.dp)
-                                            .clip(RoundedCornerShape(3.dp))
+                                        Modifier.weight(1f).aspectRatio(1f)
+                                            .clip(RoundedCornerShape(4.dp))
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = intensity))
-                                            .clickable { selectedCalendarDate = date }
-                                    )
+                                            .clickable { selectedCalendarDate = date },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            date.dayOfMonth.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                            color = if (value > maxDaily / 2L) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -414,7 +422,11 @@ fun DistributionScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Text("Last 52 weeks · darker means more listening", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${calendarStart.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} – ${today.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} · darker means more listening",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -484,7 +496,12 @@ fun DistributionScreen(
                                         .background(MaterialTheme.colorScheme.primary)
                                 )
                                 if (hour.hour % 3 == 0) {
-                                    Text(hour.hour.toString(), style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        String.format(java.util.Locale.getDefault(), "%02d:00", hour.hour),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        fontSize = 8.sp
+                                    )
                                 }
                             }
                         }
@@ -502,7 +519,11 @@ fun DistributionScreen(
                                 Box(Modifier.weight(3f).height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                                     Box(Modifier.fillMaxWidth(weekdayValues[index].toFloat() / maxWeekday.toFloat()).height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary))
                                 }
-                                Text(weekdayValues[index].toString(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                                val share = if (breakdown.totalDurationMs > 0L) day.totalDurationMs.toDouble() / breakdown.totalDurationMs.toDouble() * 100.0 else 0.0
+                                Column(modifier = Modifier.weight(1.35f), horizontalAlignment = Alignment.End) {
+                                    Text(formatListeningDurationCompact(day.totalDurationMs), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    Text(String.format(java.util.Locale.getDefault(), "%.1f%%", share), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -537,12 +558,29 @@ fun DistributionScreen(
 
             DistributionSectionTitle("Top songs")
             summary.topSongs.take(10).forEachIndexed { index, song ->
-                RankingRow(
-                    rank = index + 1,
-                    title = song.title,
-                    subtitle = song.artist,
-                    value = if (usePlayCount) "${song.playCount} plays" else formatListeningDurationCompact(song.totalDurationMs)
-                )
+                val share = if (summary.totalDurationMs > 0L) song.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0 else 0.0
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text((index + 1).toString(), color = MaterialTheme.colorScheme.primary)
+                        SmartImage(
+                            model = song.albumArtUri,
+                            contentDescription = song.title,
+                            modifier = Modifier.size(52.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            targetSize = SmartImageCompactListTargetSize
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(song.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Text(song.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(String.format(java.util.Locale.getDefault(), "%.1f%% of all listening", share), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(if (usePlayCount) "${song.playCount} plays" else formatListeningDurationCompact(song.totalDurationMs), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
             DistributionSectionTitle("Top artists")
             summary.topArtists.take(10).forEachIndexed { index, artist ->
@@ -772,6 +810,41 @@ private fun DistributionComparisonSection(
                 secondValue = comparison.uniqueSongs.toLong(),
                 firstText = primary.uniqueSongs.toString(),
                 secondText = comparison.uniqueSongs.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Listening sessions",
+                firstValue = primary.totalSessions.toLong(),
+                secondValue = comparison.totalSessions.toLong(),
+                firstText = primary.totalSessions.toString(),
+                secondText = comparison.totalSessions.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Average session length",
+                firstValue = primary.averageSessionDurationMs,
+                secondValue = comparison.averageSessionDurationMs,
+                firstText = formatListeningDurationCompact(primary.averageSessionDurationMs),
+                secondText = formatListeningDurationCompact(comparison.averageSessionDurationMs)
+            )
+            DistributionComparisonMetric(
+                label = "Longest session",
+                firstValue = primary.longestSessionDurationMs,
+                secondValue = comparison.longestSessionDurationMs,
+                firstText = formatListeningDurationCompact(primary.longestSessionDurationMs),
+                secondText = formatListeningDurationCompact(comparison.longestSessionDurationMs)
+            )
+            DistributionComparisonMetric(
+                label = "Longest listening streak",
+                firstValue = primary.longestStreakDays.toLong(),
+                secondValue = comparison.longestStreakDays.toLong(),
+                firstText = "${primary.longestStreakDays} days",
+                secondText = "${comparison.longestStreakDays} days"
+            )
+            DistributionComparisonMetric(
+                label = "Average listening per active day",
+                firstValue = if (primary.activeDays > 0) primary.totalDurationMs / primary.activeDays else 0L,
+                secondValue = if (comparison.activeDays > 0) comparison.totalDurationMs / comparison.activeDays else 0L,
+                firstText = formatListeningDurationCompact(if (primary.activeDays > 0) primary.totalDurationMs / primary.activeDays else 0L),
+                secondText = formatListeningDurationCompact(if (comparison.activeDays > 0) comparison.totalDurationMs / comparison.activeDays else 0L)
             )
         }
     }
