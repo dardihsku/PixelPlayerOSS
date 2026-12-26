@@ -1668,6 +1668,9 @@ interface MusicDao {
         discNumber: Int?
     )
 
+    @Query("UPDATE songs SET year = :year WHERE id = :songId")
+    suspend fun updateSongYear(songId: Long, year: Int)
+
     @Transaction
     suspend fun updateSongMetadataAndArtistLinks(
         songId: Long,
