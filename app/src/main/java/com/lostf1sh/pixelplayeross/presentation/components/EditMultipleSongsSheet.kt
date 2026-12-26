@@ -65,6 +65,7 @@ private fun <T> List<T?>.toMixedValueField(): MixedValueField<T> {
 fun EditMultipleSongsSheet(
     visible: Boolean,
     songs: ImmutableList<Song>,
+    showCoverArtEditor: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (
         selectedSongs: ImmutableList<Song>,
@@ -86,6 +87,7 @@ fun EditMultipleSongsSheet(
     MetadataEditorDialog(visible, onDismiss) {
         EditMultipleSongsContent(
             songs = songs,
+            showCoverArtEditor = showCoverArtEditor,
             onDismiss = onDismiss,
             onSave = onSave
         )
@@ -96,6 +98,7 @@ fun EditMultipleSongsSheet(
 @Composable
 private fun EditMultipleSongsContent(
     songs: ImmutableList<Song>,
+    showCoverArtEditor: Boolean,
     onDismiss: () -> Unit,
     onSave: (
         selectedSongs: ImmutableList<Song>,
@@ -251,28 +254,30 @@ private fun EditMultipleSongsContent(
                     }
                 }
 
-                item {
-                    BatchCoverArtEditorCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        songsCount = songs.size,
-                        preview = coverArtPreview,
-                        isDeleted = isCoverArtDeleted,
-                        onPickNewArt = {
-                            pickCoverArtLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        onDelete = {
-                            coverArtPreview = null
-                            isCoverArtDeleted = true
-                            coverArtUpdate = CoverArtUpdate(isDeletion = true)
-                        },
-                        onReset = {
-                            coverArtPreview = null
-                            coverArtUpdate = null
-                            isCoverArtDeleted = false
-                        }
-                    )
+                if (showCoverArtEditor) {
+                    item {
+                        BatchCoverArtEditorCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            songsCount = songs.size,
+                            preview = coverArtPreview,
+                            isDeleted = isCoverArtDeleted,
+                            onPickNewArt = {
+                                pickCoverArtLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onDelete = {
+                                coverArtPreview = null
+                                isCoverArtDeleted = true
+                                coverArtUpdate = CoverArtUpdate(isDeletion = true)
+                            },
+                            onReset = {
+                                coverArtPreview = null
+                                coverArtUpdate = null
+                                isCoverArtDeleted = false
+                            }
+                        )
+                    }
                 }
 
                 item {
