@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -114,6 +115,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.PlaylistBottomSheet
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SongInfoBottomSheet
+import com.lostf1sh.pixelplayeross.presentation.components.EditMultipleSongsSheet
 import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
@@ -155,6 +157,7 @@ fun AlbumDetailScreen(
     val completedOfflineUris by viewModel.completedOfflineUris.collectAsStateWithLifecycle()
     val allArtists by playerViewModel.artistsFlow.collectAsStateWithLifecycle()
     var showAlbumPlaylistSheet by remember { mutableStateOf(false) }
+    var showAlbumBatchEditSheet by remember { mutableStateOf(false) }
 
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
@@ -291,11 +294,16 @@ fun AlbumDetailScreen(
                         }
                     }
                 )
+                val editAlbumMetadataAction = DetailHeroMenuAction(
+                    label = "Edit album metadata",
+                    icon = Icons.Rounded.Edit,
+                    onClick = { showAlbumBatchEditSheet = true }
+                )
                 val albumMenuActions = rememberSongCollectionMenuActions(
                     onAddToPlaylist = { showAlbumPlaylistSheet = true },
                     onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
                     onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
-                ).toList().plus(deleteAlbumAction).toImmutableList()
+                ).toList().plus(deleteAlbumAction).plus(editAlbumMetadataAction).toImmutableList()
 
                 val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val minTopBarHeight = 64.dp + statusBarHeight
@@ -625,6 +633,33 @@ fun AlbumDetailScreen(
                         titleStyle = heroTitleStyle,
                         metaLine = heroMetaLine,
                         chip = heroChip
+                    )
+                }
+
+                if (showAlbumBatchEditSheet && immutableSongs.isNotEmpty()) {
+                    EditMultipleSongsSheet(
+                        visible = true,
+                        songs = immutableSongs,
+                        onDismiss = { showAlbumBatchEditSheet = false },
+                        onSave = { selectedSongs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, trackGain, albumGain, coverArtUpdate, customMetadataChanges ->
+                            playerViewModel.saveBatchMetadata(
+                                songs = selectedSongs,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                albumArtist = albumArtist,
+                                composer = composer,
+                                genre = genre,
+                                lyrics = lyrics,
+                                trackNumber = trackNumber,
+                                discNumber = discNumber,
+                                replayGainTrackGainDb = trackGain,
+                                replayGainAlbumGainDb = albumGain,
+                                coverArtUpdate = coverArtUpdate,
+                                customMetadataChanges = customMetadataChanges,
+                                onSelectionFinished = { showAlbumBatchEditSheet = false }
+                            )
+                        }
                     )
                 }
 
