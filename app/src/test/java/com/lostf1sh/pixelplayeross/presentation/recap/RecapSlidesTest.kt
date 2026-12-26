@@ -180,7 +180,7 @@ class RecapSlidesTest {
             recap(
                 summary = summary(
                     songs = listOf(
-                        SongPlaybackSummary("1", "Morning Static", PlaybackStatsRepository.UNKNOWN_ARTIST, null, hour, 12)
+                        SongPlaybackSummary("1", "Morning Static", PlaybackStatsRepository.UNKNOWN_ARTIST, null, "Morning Static", hour, hour, 12)
                     )
                 )
             ),
@@ -251,8 +251,8 @@ class RecapSlidesTest {
         totalMs: Long = 100 * hour,
         averageDailyMs: Long = 0L,
         songs: List<SongPlaybackSummary> = listOf(
-            SongPlaybackSummary("1", "Morning Static", "Aurora Fields", null, 9 * hour, 80),
-            SongPlaybackSummary("2", "Low Tide", "Aurora Fields feat. Mira", null, 5 * hour, 40)
+            SongPlaybackSummary("1", "Morning Static", "Aurora Fields", null, "Morning Static", 9 * hour, 9 * hour, 80),
+            SongPlaybackSummary("2", "Low Tide", "Aurora Fields feat. Mira", null, "Low Tide", 5 * hour, 5 * hour, 40)
         ),
         artists: List<ArtistPlaybackSummary> = listOf(ArtistPlaybackSummary("Aurora Fields", 20 * hour, 200, 6)),
         albums: List<AlbumPlaybackSummary> = listOf(AlbumPlaybackSummary("Morning Static", null, 12 * hour, 100, 3)),
