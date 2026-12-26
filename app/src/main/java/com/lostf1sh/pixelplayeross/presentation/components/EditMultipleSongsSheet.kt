@@ -267,6 +267,22 @@ private fun EditMultipleSongsContent(
 
                 item {
                     BatchEditField(
+                        value = title ?: "",
+                        onValueChange = { title = it.ifBlank { null } },
+                        label = stringResource(R.string.song_field_title),
+                        placeholder = if (titleField.isMixed)
+                            stringResource(R.string.batch_edit_mixed_values)
+                        else
+                            titleField.value ?: "",
+                        icon = Icons.Rounded.MusicNote,
+                        tint = MaterialTheme.colorScheme.primary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape
+                    )
+                }
+
+                item {
+                    BatchEditField(
                         value = artist ?: "",
                         onValueChange = { artist = it.ifBlank { null } },
                         label = stringResource(R.string.song_field_artist),
@@ -326,6 +342,57 @@ private fun EditMultipleSongsContent(
                         tint = MaterialTheme.colorScheme.secondary,
                         textFieldColors = textFieldColors,
                         textFieldShape = textFieldShape
+                    )
+                }
+
+                item {
+                    BatchEditField(
+                        value = lyrics ?: "",
+                        onValueChange = { lyrics = it.ifBlank { null } },
+                        label = stringResource(R.string.song_field_lyrics),
+                        placeholder = if (lyricsField.isMixed)
+                            stringResource(R.string.batch_edit_mixed_values)
+                        else
+                            lyricsField.value ?: "",
+                        icon = Icons.Rounded.Lyrics,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape,
+                        singleLine = false
+                    )
+                }
+
+                item {
+                    BatchEditField(
+                        value = trackNumber ?: "",
+                        onValueChange = { trackNumber = it.ifBlank { null } },
+                        label = stringResource(R.string.song_field_track_number),
+                        placeholder = if (trackNumberField.isMixed)
+                            stringResource(R.string.batch_edit_mixed_values)
+                        else
+                            trackNumberField.value?.toString() ?: "",
+                        icon = Icons.Rounded.Numbers,
+                        tint = MaterialTheme.colorScheme.primary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape,
+                        keyboardType = KeyboardType.Number
+                    )
+                }
+
+                item {
+                    BatchEditField(
+                        value = discNumber ?: "",
+                        onValueChange = { discNumber = it.ifBlank { null } },
+                        label = stringResource(R.string.song_field_disc_number),
+                        placeholder = if (discNumberField.isMixed)
+                            stringResource(R.string.batch_edit_mixed_values)
+                        else
+                            discNumberField.value?.toString() ?: "",
+                        icon = Icons.Rounded.LibraryMusic,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        textFieldColors = textFieldColors,
+                        textFieldShape = textFieldShape,
+                        keyboardType = KeyboardType.Number
                     )
                 }
 
@@ -433,7 +500,8 @@ private fun BatchEditField(
     tint: Color,
     textFieldColors: TextFieldColors,
     textFieldShape: androidx.compose.ui.graphics.Shape,
-    keyboardType: KeyboardType = KeyboardType.Text
+    keyboardType: KeyboardType = KeyboardType.Text,
+    singleLine: Boolean = true
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -450,7 +518,9 @@ private fun BatchEditField(
             placeholder = { Text(placeholder) },
             leadingIcon = { Icon(icon, tint = tint, contentDescription = label) },
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 3,
+            maxLines = if (singleLine) 1 else 6,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType)
         )
     }
