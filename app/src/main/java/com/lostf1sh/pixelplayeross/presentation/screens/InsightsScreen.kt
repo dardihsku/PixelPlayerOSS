@@ -135,6 +135,18 @@ fun InsightsScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                    summary.mostPersistentArtist?.let { artist ->
+                        Text(
+                            "Artist with the widest month-to-month footprint · ${artist.artist} appeared in ${artist.activeMonths} distinct months.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    summary.mostConsistentAlbum?.let { album ->
+                        Text(
+                            "Most consistently played album · ${album.album} appeared on ${album.activeDays} listening days.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
 
@@ -169,6 +181,26 @@ fun InsightsScreen(
                     }
                     if (summary.dailyHighlights.isEmpty()) {
                         Text("No daily highlights are available for this period.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Discovery timeline", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                    Text("Tracks whose first recorded play falls inside this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    summary.discoveries.take(10).forEach { discovery ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            SmartImage(model = discovery.albumArtUri, contentDescription = discovery.title, modifier = Modifier.size(38.dp), shape = RoundedCornerShape(7.dp), targetSize = SmartImageCompactListTargetSize)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(discovery.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(discovery.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            Text(java.time.Instant.ofEpochMilli(discovery.timestamp).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (summary.discoveries.isEmpty()) {
+                        Text("No first-time track discoveries were recorded in this period.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
