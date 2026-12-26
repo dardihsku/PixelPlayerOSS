@@ -990,6 +990,48 @@ private fun DistributionComparisonSection(
                 secondText = comparison.uniqueSongs.toString()
             )
             DistributionComparisonMetric(
+                label = "Artists",
+                firstValue = primary.uniqueArtists.toLong(),
+                secondValue = comparison.uniqueArtists.toLong(),
+                firstText = primary.uniqueArtists.toString(),
+                secondText = comparison.uniqueArtists.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Albums",
+                firstValue = primary.uniqueAlbums.toLong(),
+                secondValue = comparison.uniqueAlbums.toLong(),
+                firstText = primary.uniqueAlbums.toString(),
+                secondText = comparison.uniqueAlbums.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Genres",
+                firstValue = primary.uniqueGenres.toLong(),
+                secondValue = comparison.uniqueGenres.toLong(),
+                firstText = primary.uniqueGenres.toString(),
+                secondText = comparison.uniqueGenres.toString()
+            )
+            DistributionComparisonMetric(
+                label = "Average plays per track",
+                firstValue = (primary.averagePlaysPerSong * 100.0).toLong(),
+                secondValue = (comparison.averagePlaysPerSong * 100.0).toLong(),
+                firstText = String.format(java.util.Locale.getDefault(), "%.2f", primary.averagePlaysPerSong),
+                secondText = String.format(java.util.Locale.getDefault(), "%.2f", comparison.averagePlaysPerSong)
+            )
+            DistributionComparisonMetric(
+                label = "New songs discovered",
+                firstValue = primary.newSongsDiscovered.toLong(),
+                secondValue = comparison.newSongsDiscovered.toLong(),
+                firstText = primary.newSongsDiscovered.toString(),
+                secondText = comparison.newSongsDiscovered.toString()
+            )
+            DistributionComparisonMetric(
+                label = "New artists discovered",
+                firstValue = primary.newArtistsDiscovered.toLong(),
+                secondValue = comparison.newArtistsDiscovered.toLong(),
+                firstText = primary.newArtistsDiscovered.toString(),
+                secondText = comparison.newArtistsDiscovered.toString()
+            )
+            DistributionComparisonMetric(
                 label = "Listening sessions",
                 firstValue = primary.totalSessions.toLong(),
                 secondValue = comparison.totalSessions.toLong(),
