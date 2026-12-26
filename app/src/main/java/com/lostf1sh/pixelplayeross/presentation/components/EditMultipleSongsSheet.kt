@@ -269,7 +269,7 @@ private fun EditMultipleSongsContent(
                     BatchEditField(
                         value = title ?: "",
                         onValueChange = { title = it.ifBlank { null } },
-                        label = stringResource(R.string.song_field_title),
+                        label = stringResource(R.string.batch_edit_title),
                         placeholder = if (titleField.isMixed)
                             stringResource(R.string.batch_edit_mixed_values)
                         else
@@ -349,12 +349,12 @@ private fun EditMultipleSongsContent(
                     BatchEditField(
                         value = lyrics ?: "",
                         onValueChange = { lyrics = it.ifBlank { null } },
-                        label = stringResource(R.string.song_field_lyrics),
+                        label = stringResource(R.string.batch_edit_lyrics),
                         placeholder = if (lyricsField.isMixed)
                             stringResource(R.string.batch_edit_mixed_values)
                         else
                             lyricsField.value ?: "",
-                        icon = Icons.Rounded.Lyrics,
+                        icon = Icons.Rounded.Description,
                         tint = MaterialTheme.colorScheme.tertiary,
                         textFieldColors = textFieldColors,
                         textFieldShape = textFieldShape,
@@ -366,7 +366,7 @@ private fun EditMultipleSongsContent(
                     BatchEditField(
                         value = trackNumber ?: "",
                         onValueChange = { trackNumber = it.ifBlank { null } },
-                        label = stringResource(R.string.song_field_track_number),
+                        label = stringResource(R.string.batch_edit_track_number),
                         placeholder = if (trackNumberField.isMixed)
                             stringResource(R.string.batch_edit_mixed_values)
                         else
@@ -383,7 +383,7 @@ private fun EditMultipleSongsContent(
                     BatchEditField(
                         value = discNumber ?: "",
                         onValueChange = { discNumber = it.ifBlank { null } },
-                        label = stringResource(R.string.song_field_disc_number),
+                        label = stringResource(R.string.batch_edit_disc_number),
                         placeholder = if (discNumberField.isMixed)
                             stringResource(R.string.batch_edit_mixed_values)
                         else
