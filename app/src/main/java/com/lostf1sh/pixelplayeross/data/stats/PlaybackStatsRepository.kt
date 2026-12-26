@@ -85,7 +85,9 @@ class PlaybackStatsRepository @Inject constructor(
         val artist: String,
         val totalDurationMs: Long,
         val playCount: Int,
-        val uniqueSongs: Int
+        val uniqueSongs: Int,
+        val activeDays: Int = 0,
+        val activeMonths: Int = 0
     )
 
     data class GenrePlaybackSummary(
@@ -101,7 +103,8 @@ class PlaybackStatsRepository @Inject constructor(
         val totalDurationMs: Long,
         val playCount: Int,
         val uniqueSongs: Int,
-        val albumId: Long? = null
+        val albumId: Long? = null,
+        val activeDays: Int = 0
     )
 
     data class TimelineEntry(
@@ -174,6 +177,14 @@ class PlaybackStatsRepository @Inject constructor(
         val totalDurationMs: Long
     )
 
+    data class DiscoveryEntry(
+        val timestamp: Long,
+        val songId: String,
+        val title: String,
+        val artist: String,
+        val albumArtUri: String?
+    )
+
     data class PlaybackStatsSummary(
         val range: StatsTimeRange,
         val startTimestamp: Long?,
@@ -206,7 +217,10 @@ class PlaybackStatsRepository @Inject constructor(
         val averagePlaysPerSong: Double = 0.0,
         val mostReplayedSongInDay: DailySongRecord? = null,
         val mostDiverseMonth: MonthGenreDiversity? = null,
-        val dailyHighlights: List<DailySongRecord> = emptyList()
+        val dailyHighlights: List<DailySongRecord> = emptyList(),
+        val mostConsistentAlbum: AlbumPlaybackSummary? = null,
+        val mostPersistentArtist: ArtistPlaybackSummary? = null,
+        val discoveries: List<DiscoveryEntry> = emptyList()
     ) {
         /** True when anything was listened to in [range]; an all-zero summary means no history yet. */
         fun hasListeningActivity(): Boolean =
@@ -520,7 +534,9 @@ class PlaybackStatsRepository @Inject constructor(
                     artist = artist,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
+                    uniqueSongs = uniqueSongCount,
+                    activeDays = flattened.map { Instant.ofEpochMilli(it.endMillis.coerceAtLeast(0L)).atZone(zoneId).toLocalDate() }.distinct().size,
+                    activeMonths = flattened.map { YearMonth.from(Instant.ofEpochMilli(it.endMillis.coerceAtLeast(0L)).atZone(zoneId).toLocalDate()) }.distinct().size
                 )
             }
             .sortedWith(
@@ -547,7 +563,8 @@ class PlaybackStatsRepository @Inject constructor(
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
                     uniqueSongs = uniqueSongCount,
-                    albumId = firstSong?.albumId
+                    albumId = firstSong?.albumId,
+                    activeDays = flattened.map { Instant.ofEpochMilli(it.endMillis.coerceAtLeast(0L)).atZone(zoneId).toLocalDate() }.distinct().size
                 )
             }
             .sortedWith(
@@ -610,7 +627,17 @@ class PlaybackStatsRepository @Inject constructor(
             averagePlaysPerSong = averagePlaysPerSong,
             mostReplayedSongInDay = mostReplayedSongInDay,
             mostDiverseMonth = mostDiverseMonth,
-            dailyHighlights = dailyHighlights
+            dailyHighlights = dailyHighlights,
+            mostConsistentAlbum = topAlbums.maxWithOrNull(compareBy<AlbumPlaybackSummary> { it.activeDays }.thenBy { it.totalDurationMs }),
+            mostPersistentArtist = topArtists.maxWithOrNull(compareBy<ArtistPlaybackSummary> { it.activeMonths }.thenBy { it.totalDurationMs }),
+            discoveries = firstPlayBySong.entries
+                .filter { (songId, timestamp) -> (startBound == null || timestamp >= startBound) && timestamp < endBound && songMap.containsKey(songId) }
+                .mapNotNull { (songId, timestamp) ->
+                    val song = songMap[songId] ?: return@mapNotNull null
+                    DiscoveryEntry(timestamp, songId, song.title, song.displayArtist, song.albumArtUriString)
+                }
+                .sortedByDescending { it.timestamp }
+                .take(20)
         )
     }
 
