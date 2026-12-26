@@ -101,6 +101,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.PlayerSheetAwareBackH
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImageCompactListTargetSize
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SongInfoBottomSheet
+import com.lostf1sh.pixelplayeross.presentation.components.EditMultipleSongsSheet
 import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
@@ -188,6 +189,7 @@ fun ArtistDetailScreen(
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var showArtistPlaylistSheet by remember { mutableStateOf(false) }
+    var showArtistBatchEditSheet by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -379,11 +381,16 @@ fun ArtistDetailScreen(
                             }
                         }
                     )
+                    val editArtistMetadataAction = DetailHeroMenuAction(
+                        label = "Edit artist catalogue metadata",
+                        icon = Icons.Rounded.Edit,
+                        onClick = { showArtistBatchEditSheet = true }
+                    )
                     val artistMenuActions = rememberSongCollectionMenuActions(
                         onAddToPlaylist = { showArtistPlaylistSheet = true },
                         onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
                         onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
-                    ).toList().plus(deleteArtistAction).toImmutableList()
+                    ).toList().plus(deleteArtistAction).plus(editArtistMetadataAction).toImmutableList()
                     val songIdsInScope = remember(songs) { songs.mapTo(HashSet()) { it.id } }
                     val currentSongId = stablePlayerState.currentSong?.id
                     val heroPlayState = when {
@@ -717,6 +724,34 @@ fun ArtistDetailScreen(
                 }
             }
         }
+    }
+
+    if (showArtistBatchEditSheet && uiState.songs.isNotEmpty()) {
+        val artistSongs = remember(uiState.songs) { uiState.songs.toImmutableList() }
+        EditMultipleSongsSheet(
+            visible = true,
+            songs = artistSongs,
+            onDismiss = { showArtistBatchEditSheet = false },
+            onSave = { selectedSongs, title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, trackGain, albumGain, coverArtUpdate, customMetadataChanges ->
+                playerViewModel.saveBatchMetadata(
+                    songs = selectedSongs,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    albumArtist = albumArtist,
+                    composer = composer,
+                    genre = genre,
+                    lyrics = lyrics,
+                    trackNumber = trackNumber,
+                    discNumber = discNumber,
+                    replayGainTrackGainDb = trackGain,
+                    replayGainAlbumGainDb = albumGain,
+                    coverArtUpdate = coverArtUpdate,
+                    customMetadataChanges = customMetadataChanges,
+                    onSelectionFinished = { showArtistBatchEditSheet = false }
+                )
+            }
+        )
     }
 
     if (showArtistPlaylistSheet && uiState.songs.isNotEmpty()) {
