@@ -179,7 +179,9 @@ class PlaybackStatsRepository @Inject constructor(
         val dayListeningDistribution: DayListeningDistribution?,
         val peakTimeline: TimelineEntry?,
         val peakDayLabel: String?,
-        val peakDayDurationMs: Long
+        val peakDayDurationMs: Long,
+        val newSongsDiscovered: Int = 0,
+        val newArtistsDiscovered: Int = 0
     ) {
         /** True when anything was listened to in [range]; an all-zero summary means no history yet. */
         fun hasListeningActivity(): Boolean =
@@ -254,6 +256,20 @@ class PlaybackStatsRepository @Inject constructor(
         val filteredEvents = clipEvents(allEvents, lowerBound = startBound, upperBound = endBound)
 
         val songMap = songs.associateBy { it.id }
+        val firstPlayBySong = allEvents.groupBy { it.songId }.mapValues { (_, events) -> events.minOf { it.timestamp } }
+        val newSongIds = firstPlayBySong.filter { (_, firstPlayedAt) ->
+            (startBound == null || firstPlayedAt >= startBound) && firstPlayedAt < endBound && songMap.containsKey(it.key)
+        }.keys
+        val firstPlayByArtist = firstPlayBySong.entries
+            .filter { songMap.containsKey(it.key) }
+            .flatMap { (songId, firstPlayedAt) ->
+                statsArtistNames(songMap[songId]).map { it to firstPlayedAt }
+            }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, timestamps) -> timestamps.minOrNull() ?: Long.MAX_VALUE }
+        val newArtistCount = firstPlayByArtist.values.count { firstPlayedAt ->
+            (startBound == null || firstPlayedAt >= startBound) && firstPlayedAt < endBound
+        }
         // Plays of songs that are no longer in the library are dropped, so deleted songs do not
         // linger in the top lists as "Unknown Artist" / "Unknown Album".
         val normalizedEvents = filteredEvents.filter { songMap.containsKey(it.songId) }
@@ -482,7 +498,9 @@ class PlaybackStatsRepository @Inject constructor(
             dayListeningDistribution = dayListeningDistribution,
             peakTimeline = peakTimeline,
             peakDayLabel = peakDayLabel,
-            peakDayDurationMs = peakDayDuration
+            peakDayDurationMs = peakDayDuration,
+            newSongsDiscovered = newSongIds.size,
+            newArtistsDiscovered = newArtistCount
         )
     }
 
