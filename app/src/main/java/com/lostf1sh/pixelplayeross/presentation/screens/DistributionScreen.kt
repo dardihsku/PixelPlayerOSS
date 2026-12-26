@@ -329,6 +329,10 @@ fun DistributionScreen(
                             )
                         }
                         Text(
+                            "Discovery · ${summary.newSongsDiscovered} new songs and ${summary.newArtistsDiscovered} new artists first appeared in this period.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
                             "Listening consistency · ${String.format(java.util.Locale.getDefault(), "%.1f%%", consistency)} of days in this period had listening.",
                             style = MaterialTheme.typography.bodySmall
                         )
