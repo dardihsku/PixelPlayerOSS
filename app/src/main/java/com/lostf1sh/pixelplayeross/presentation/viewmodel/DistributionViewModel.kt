@@ -44,6 +44,10 @@ class DistributionViewModel @Inject constructor(
         val query: String = "",
         val results: List<SearchEntry> = emptyList(),
         val selectedItem: SearchEntry? = null,
+        val comparisonItem: SearchEntry? = null,
+        val isChoosingComparison: Boolean = false,
+        val comparisonSummary: PlaybackStatsSummary? = null,
+        val comparisonError: Boolean = false,
         val selectedRange: StatsTimeRange = StatsTimeRange.ALL,
         val summary: PlaybackStatsSummary? = null,
         val breakdown: PlaybackDistributionBreakdown? = null,
@@ -65,11 +69,20 @@ class DistributionViewModel @Inject constructor(
     }
 
     fun onQueryChanged(query: String) {
-        _uiState.update { it.copy(query = query, selectedItem = null, summary = null, breakdown = null, searchError = false) }
+        val choosingComparison = _uiState.value.isChoosingComparison
+        _uiState.update {
+            it.copy(
+                query = query,
+                selectedItem = if (choosingComparison) it.selectedItem else null,
+                summary = if (choosingComparison) it.summary else null,
+                breakdown = if (choosingComparison) it.breakdown else null,
+                searchError = false
+            )
+        }
         searchJob?.cancel()
         if (query.isBlank()) {
             _uiState.update { it.copy(results = emptyList(), isSearching = false, searchError = false) }
-            loadCurrentSummary()
+            if (!_uiState.value.isChoosingComparison) loadCurrentSummary()
             return
         }
         searchJob = viewModelScope.launch {
@@ -119,10 +132,18 @@ class DistributionViewModel @Inject constructor(
     }
 
     fun selectItem(entry: SearchEntry) {
+        if (_uiState.value.isChoosingComparison) {
+            selectComparisonItem(entry)
+            return
+        }
         summaryJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedItem = entry,
+                comparisonItem = null,
+                comparisonSummary = null,
+                comparisonError = false,
+                isChoosingComparison = false,
                 query = entry.title,
                 results = emptyList(),
                 isLoading = true,
@@ -133,13 +154,73 @@ class DistributionViewModel @Inject constructor(
         loadCurrentSummary()
     }
 
+    fun beginComparisonSelection() {
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isChoosingComparison = true,
+                query = "",
+                results = emptyList(),
+                isSearching = false,
+                searchError = false,
+                comparisonItem = null,
+                comparisonSummary = null,
+                comparisonError = false
+            )
+        }
+    }
+
+    fun selectComparisonItem(entry: SearchEntry) {
+        val primary = _uiState.value.selectedItem
+        if (primary != null && primary.scope == entry.scope && primary.value == entry.value) {
+            _uiState.update { it.copy(isChoosingComparison = false, query = "", results = emptyList()) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                comparisonItem = entry,
+                isChoosingComparison = false,
+                query = "",
+                results = emptyList(),
+                comparisonSummary = null,
+                comparisonError = false
+            )
+        }
+        loadCurrentSummary()
+    }
+
+    fun clearComparison() {
+        _uiState.update {
+            it.copy(
+                comparisonItem = null,
+                comparisonSummary = null,
+                comparisonError = false,
+                isChoosingComparison = false,
+                query = "",
+                results = emptyList()
+            )
+        }
+    }
+
     fun retryCurrentSummary() {
         loadCurrentSummary()
     }
 
     fun clearSelection() {
         summaryJob?.cancel()
-        _uiState.update { it.copy(selectedItem = null, summary = null, breakdown = null, query = "", results = emptyList()) }
+        _uiState.update {
+            it.copy(
+                selectedItem = null,
+                comparisonItem = null,
+                comparisonSummary = null,
+                comparisonError = false,
+                isChoosingComparison = false,
+                summary = null,
+                breakdown = null,
+                query = "",
+                results = emptyList()
+            )
+        }
         loadCurrentSummary()
     }
 
@@ -156,7 +237,7 @@ class DistributionViewModel @Inject constructor(
         summaryJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, loadError = false) }
             try {
-                val (summary, breakdown) = withContext(dispatchers.io) {
+                val (summary, breakdown, comparisonSummary) = withContext(dispatchers.io) {
                     // Distribution only needs songs that have recorded plays. Loading the
                     // entire library for every range change made this screen unnecessarily slow
                     // on large music collections.
@@ -177,17 +258,35 @@ class DistributionViewModel @Inject constructor(
                         range = range,
                         songs = songs
                     )
-                    summary to breakdown
+                    val comparison = _uiState.value.comparisonItem
+                    val comparisonSummary = comparison?.let {
+                        playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs)
+                    }
+                    Triple(summary, breakdown, comparisonSummary)
                 }
                 _uiState.update {
-                    it.copy(summary = summary, breakdown = breakdown, isLoading = false, loadError = false)
+                    it.copy(
+                        summary = summary,
+                        breakdown = breakdown,
+                        comparisonSummary = comparisonSummary,
+                        comparisonError = false,
+                        isLoading = false,
+                        loadError = false
+                    )
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 Timber.e(error, "Failed to load Distribution analytics")
                 _uiState.update {
-                    it.copy(summary = null, breakdown = null, isLoading = false, loadError = true)
+                    it.copy(
+                        summary = null,
+                        breakdown = null,
+                        comparisonSummary = null,
+                        comparisonError = it.comparisonItem != null,
+                        isLoading = false,
+                        loadError = true
+                    )
                 }
             }
         }
