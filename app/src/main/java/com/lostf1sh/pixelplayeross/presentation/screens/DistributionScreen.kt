@@ -631,21 +631,49 @@ fun DistributionScreen(
             }
             DistributionSectionTitle("Top artists")
             summary.topArtists.take(10).forEachIndexed { index, artist ->
-                RankingRow(
-                    rank = index + 1,
-                    title = artist.artist,
-                    subtitle = "${artist.uniqueSongs} songs",
-                    value = if (usePlayCount) "${artist.playCount} plays" else formatListeningDurationCompact(artist.totalDurationMs)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text((index + 1).toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    SmartImage(
+                        model = state.artistImages[artist.artist],
+                        contentDescription = artist.artist,
+                        modifier = Modifier.size(48.dp),
+                        shape = RoundedCornerShape(50),
+                        targetSize = SmartImageCompactListTargetSize
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(artist.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text("${artist.uniqueSongs} songs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (usePlayCount) "${artist.playCount} plays" else formatListeningDurationCompact(artist.totalDurationMs), style = MaterialTheme.typography.labelLarge)
+                }
             }
             DistributionSectionTitle("Top albums")
             summary.topAlbums.take(10).forEachIndexed { index, album ->
-                RankingRow(
-                    rank = index + 1,
-                    title = album.album,
-                    subtitle = "${album.uniqueSongs} tracks",
-                    value = if (usePlayCount) "${album.playCount} plays" else formatListeningDurationCompact(album.totalDurationMs)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text((index + 1).toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    SmartImage(
+                        model = album.albumArtUri,
+                        contentDescription = album.album,
+                        modifier = Modifier.size(48.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        targetSize = SmartImageCompactListTargetSize
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(album.album, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text("${album.uniqueSongs} tracks played", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (usePlayCount) "${album.playCount} plays" else formatListeningDurationCompact(album.totalDurationMs), style = MaterialTheme.typography.labelLarge)
+                }
             }
             DistributionSectionTitle("Top genres")
             summary.topGenres.take(10).forEachIndexed { index, genre ->
