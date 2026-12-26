@@ -822,11 +822,17 @@ class PlaybackStatsRepository @Inject constructor(
             .mapNotNull { it.fingerprintDurationMs?.takeIf { duration -> duration > 0L } }
             .distinct()
 
-        val fingerprintCandidates = songs.filter { song ->
-            (generateMissingFingerprints && song.id in songsNeedingFingerprint) ||
-                (song.duration > 0L && targetFingerprintDurations.any { duration ->
-                    abs(song.duration - duration) <= FINGERPRINT_DURATION_TOLERANCE_MS
-                })
+        // Fingerprint matching reads audio files. Keep it out of interactive Stats,
+        // Recap, and Distribution loads; it is only enabled for explicit backup export.
+        val fingerprintCandidates = if (generateMissingFingerprints) {
+            songs.filter { song ->
+                song.id in songsNeedingFingerprint ||
+                    (song.duration > 0L && targetFingerprintDurations.any { duration ->
+                        abs(song.duration - duration) <= FINGERPRINT_DURATION_TOLERANCE_MS
+                    })
+            }
+        } else {
+            emptyList()
         }
 
         val fingerprintBySongId = fingerprintCandidates.associateNotNull { song ->
