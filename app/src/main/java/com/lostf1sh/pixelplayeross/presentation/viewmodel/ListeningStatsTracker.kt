@@ -124,7 +124,8 @@ class ListeningStatsTracker @Inject constructor(
             lastUpdateEpochMs = nowEpoch,
             isPlaying = isPlaying,
             isVoluntary = pendingVoluntarySongId == safeSongId,
-            fileIdentity = fileIdentity
+            fileIdentity = fileIdentity,
+            listenedPositionRanges = mutableListOf()
         )
         if (pendingVoluntarySongId == safeSongId) {
             pendingVoluntarySongId = null
@@ -139,6 +140,7 @@ class ListeningStatsTracker @Inject constructor(
         val session = currentSession ?: return
         val wasPlaying = session.isPlaying
         val nowRealtime = SystemClock.elapsedRealtime()
+        capturePositionRange(session, positionMs, nowRealtime)
         accumulateRealtimeListening(session, nowRealtime)
         session.isPlaying = isPlaying
         session.lastRealtimeMs = nowRealtime
@@ -153,6 +155,7 @@ class ListeningStatsTracker @Inject constructor(
     fun onProgress(positionMs: Long, isPlaying: Boolean) {
         val session = currentSession ?: return
         val nowRealtime = SystemClock.elapsedRealtime()
+        capturePositionRange(session, positionMs, nowRealtime)
         accumulateRealtimeListening(session, nowRealtime)
         session.isPlaying = isPlaying
         session.lastRealtimeMs = nowRealtime
@@ -211,6 +214,7 @@ class ListeningStatsTracker @Inject constructor(
             val wasPlaying = existing.isPlaying
             updateDuration(normalizeDuration(durationMs, fallbackDurationMs))
             val nowRealtime = SystemClock.elapsedRealtime()
+            capturePositionRange(existing, positionMs, nowRealtime)
             accumulateRealtimeListening(existing, nowRealtime)
             existing.isPlaying = isPlaying
             if (existing.fileIdentity == null && fileIdentity != null) {
@@ -249,6 +253,10 @@ class ListeningStatsTracker @Inject constructor(
         val nowEpoch = System.currentTimeMillis()
         accumulateRealtimeListening(session, nowRealtime)
         val listened = session.accumulatedListeningMs.coerceAtLeast(0L)
+        if (session.isPlaying) {
+            val estimatedPosition = session.lastKnownPositionMs + (nowRealtime - session.lastRealtimeMs).coerceAtLeast(0L)
+            capturePositionRange(session, estimatedPosition, nowRealtime)
+        }
         scrobbleManager.onSessionFinalized(
             songId = session.songId,
             startedAtEpochMs = session.startedAtEpochMs,
@@ -277,7 +285,8 @@ class ListeningStatsTracker @Inject constructor(
                 listened = listened,
                 timestamp = timestamp,
                 forceSynchronous = forceSynchronousPersistence,
-                fileIdentity = session.fileIdentity
+                fileIdentity = session.fileIdentity,
+                positionRanges = session.listenedPositionRanges.toList()
             )
         }
         currentSession = null
@@ -303,18 +312,19 @@ class ListeningStatsTracker @Inject constructor(
         listened: Long,
         timestamp: Long,
         forceSynchronous: Boolean,
-        fileIdentity: String?
+        fileIdentity: String?,
+        positionRanges: List<PlaybackStatsRepository.PlaybackPositionRange>
     ) {
         persistenceScope.launch {
             runCatching {
-                persistPlaybackInternal(songId = songId, listened = listened, timestamp = timestamp, fileIdentity = fileIdentity)
+                persistPlaybackInternal(songId = songId, listened = listened, timestamp = timestamp, fileIdentity = fileIdentity, positionRanges = positionRanges)
             }.onFailure { throwable ->
                 Timber.e(throwable, "Failed to persist listening session for song=%s", songId)
             }
         }
     }
 
-    private suspend fun persistPlaybackInternal(songId: String, listened: Long, timestamp: Long, fileIdentity: String?) {
+    private suspend fun persistPlaybackInternal(songId: String, listened: Long, timestamp: Long, fileIdentity: String?, positionRanges: List<PlaybackStatsRepository.PlaybackPositionRange>) {
         dailyMixManager.recordPlay(
             songId = songId,
             songDurationMs = listened,
@@ -324,8 +334,21 @@ class ListeningStatsTracker @Inject constructor(
             songId = songId,
             durationMs = listened,
             timestamp = timestamp,
-            fileIdentity = fileIdentity
+            fileIdentity = fileIdentity,
+            positionRanges = positionRanges
         )
+    }
+
+    private fun capturePositionRange(session: ActiveSession, positionMs: Long, nowRealtime: Long) {
+        if (!session.isPlaying) return
+        val elapsed = (nowRealtime - session.lastRealtimeMs).coerceAtLeast(0L)
+        val start = session.lastKnownPositionMs.coerceAtLeast(0L)
+        val end = positionMs.coerceAtLeast(0L)
+        val delta = end - start
+        val tolerance = maxOf(1_500L, (elapsed * 0.75f).toLong())
+        if (elapsed > 0L && delta > 0L && kotlin.math.abs(delta - elapsed) <= tolerance) {
+            session.listenedPositionRanges += PlaybackStatsRepository.PlaybackPositionRange(start, end, System.currentTimeMillis())
+        }
     }
 
     private fun accumulateRealtimeListening(session: ActiveSession, nowRealtime: Long) {
@@ -363,5 +386,6 @@ data class ActiveSession(
     var lastUpdateEpochMs: Long,
     var isPlaying: Boolean,
     val isVoluntary: Boolean,
-    var fileIdentity: String? = null
+    var fileIdentity: String? = null,
+    val listenedPositionRanges: MutableList<PlaybackStatsRepository.PlaybackPositionRange> = mutableListOf()
 )

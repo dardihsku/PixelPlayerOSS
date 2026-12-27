@@ -54,6 +54,8 @@ class PlaybackStatsRepository @Inject constructor(
 
     private val sessionGapThresholdMs = TimeUnit.MINUTES.toMillis(30)
 
+    data class PlaybackPositionRange(val startMs: Long, val endMs: Long, val timestamp: Long)
+
     data class PlaybackEvent(
         val songId: String,
         val timestamp: Long,
@@ -62,7 +64,8 @@ class PlaybackStatsRepository @Inject constructor(
         val endTimestamp: Long? = null,
         val fileIdentity: String? = null,
         val audioFingerprint: String? = null,
-        val fingerprintDurationMs: Long? = null
+        val fingerprintDurationMs: Long? = null,
+        val positionRanges: List<PlaybackPositionRange> = emptyList()
     )
 
     data class PlaybackHistoryEntry(
@@ -185,6 +188,8 @@ class PlaybackStatsRepository @Inject constructor(
         val albumArtUri: String?
     )
 
+    data class AlbumDiscoveryEntry(val timestamp: Long, val albumKey: String, val album: String, val albumArtUri: String?, val artist: String, val qualifyingSongs: Int)
+
     data class PlaybackStatsSummary(
         val range: StatsTimeRange,
         val startTimestamp: Long?,
@@ -220,7 +225,8 @@ class PlaybackStatsRepository @Inject constructor(
         val dailyHighlights: List<DailySongRecord> = emptyList(),
         val mostConsistentAlbum: AlbumPlaybackSummary? = null,
         val mostPersistentArtist: ArtistPlaybackSummary? = null,
-        val discoveries: List<DiscoveryEntry> = emptyList()
+        val discoveries: List<DiscoveryEntry> = emptyList(),
+        val albumDiscoveries: List<AlbumDiscoveryEntry> = emptyList()
     ) {
         /** True when anything was listened to in [range]; an all-zero summary means no history yet. */
         fun hasListeningActivity(): Boolean =
@@ -235,7 +241,8 @@ class PlaybackStatsRepository @Inject constructor(
         songId: String,
         durationMs: Long,
         timestamp: Long = System.currentTimeMillis(),
-        fileIdentity: String? = null
+        fileIdentity: String? = null,
+        positionRanges: List<PlaybackPositionRange> = emptyList()
     ) = withContext(Dispatchers.IO) {
         if (songId.isBlank()) return@withContext
         val coercedTimestamp = timestamp.coerceAtLeast(0L)
@@ -247,7 +254,8 @@ class PlaybackStatsRepository @Inject constructor(
             durationMs = coercedDuration,
             startTimestamp = start,
             endTimestamp = coercedTimestamp,
-            fileIdentity = fileIdentity
+            fileIdentity = fileIdentity,
+            positionRanges = positionRanges.filter { it.endMs > it.startMs }
         )
         val writeSucceeded = updateEventsAtomically { events ->
             events += sanitizedEvent
@@ -632,14 +640,12 @@ class PlaybackStatsRepository @Inject constructor(
             dailyHighlights = dailyHighlights,
             mostConsistentAlbum = topAlbums.maxWithOrNull(compareBy<AlbumPlaybackSummary> { it.activeDays }.thenBy { it.totalDurationMs }),
             mostPersistentArtist = topArtists.maxWithOrNull(compareBy<ArtistPlaybackSummary> { it.activeMonths }.thenBy { it.totalDurationMs }),
-            discoveries = firstPlayBySong.entries
-                .filter { (songId, timestamp) -> (startBound == null || timestamp >= startBound) && timestamp < endBound && songMap.containsKey(songId) }
-                .mapNotNull { (songId, timestamp) ->
-                    val song = songMap[songId] ?: return@mapNotNull null
-                    DiscoveryEntry(timestamp, songId, song.title, song.displayArtist, song.albumArtUriString)
-                }
+            discoveries = buildQualifiedSongDiscoveries(allEvents, songMap, zoneId)
+                .filter { (startBound == null || it.timestamp >= startBound) && it.timestamp < endBound }
+                .sortedByDescending { it.timestamp },
+            albumDiscoveries = buildQualifiedAlbumDiscoveries(allEvents, songMap, zoneId)
+                .filter { (startBound == null || it.timestamp >= startBound) && it.timestamp < endBound }
                 .sortedByDescending { it.timestamp }
-                .take(20)
         )
     }
 
@@ -1231,6 +1237,34 @@ class PlaybackStatsRepository @Inject constructor(
         }
     }
 
+    private fun buildQualifiedSongDiscoveries(events: List<PlaybackEvent>, songMap: Map<String, Song>, zoneId: ZoneId): List<DiscoveryEntry> {
+        return events.flatMap { event -> event.positionRanges.orEmpty().map { event.songId to it } }
+            .groupBy({ it.first }, { it.second }).mapNotNull { (songId, ranges) ->
+                val song = songMap[songId] ?: return@mapNotNull null
+                val firstQualified = ranges.groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zoneId).toLocalDate() }
+                    .mapNotNull { (_, dayRanges) ->
+                        val spans = dayRanges.map { PlaybackSpan(it.startMs, it.endMs) }
+                        if (mergeSpans(spans).sumOf { it.durationMs } < DISCOVERY_COVERAGE_THRESHOLD_MS) null
+                        else dayRanges.maxOf { it.timestamp }
+                    }.minOrNull() ?: return@mapNotNull null
+                DiscoveryEntry(firstQualified, songId, song.title, song.displayArtist, song.albumArtUriString)
+            }
+    }
+
+    private fun buildQualifiedAlbumDiscoveries(events: List<PlaybackEvent>, songMap: Map<String, Song>, zoneId: ZoneId): List<AlbumDiscoveryEntry> {
+        val qualified = buildQualifiedSongDiscoveries(events, songMap, zoneId).mapNotNull { discovery ->
+            val song = songMap[discovery.songId] ?: return@mapNotNull null
+            val key = if (song.albumId > 0L) "id:${song.albumId}" else "name:${song.album.trim().lowercase(Locale.ROOT)}"
+            Triple(Instant.ofEpochMilli(discovery.timestamp).atZone(zoneId).toLocalDate(), key, discovery)
+        }
+        return qualified.groupBy { it.first to it.second }.mapNotNull { (key, entries) ->
+            val unique = entries.distinctBy { it.third.songId }
+            if (unique.size < 3) return@mapNotNull null
+            val song = songMap[unique.first().third.songId] ?: return@mapNotNull null
+            AlbumDiscoveryEntry(unique.maxOf { it.third.timestamp }, key.second, song.album, song.albumArtUriString, song.displayArtist, unique.size)
+        }
+    }
+
     private fun mergeSongEvents(events: List<PlaybackEvent>): List<PlaybackSegment> {
         if (events.isEmpty()) return emptyList()
         val sorted = events.sortedBy { it.startMillis() }
@@ -1803,6 +1837,7 @@ class PlaybackStatsRepository @Inject constructor(
         private const val SEGMENT_JOIN_TOLERANCE_MS = 0L
         private const val MAX_SONG_STATS_COUNT = 100
         private const val FINGERPRINT_DURATION_TOLERANCE_MS = 15_000L
+        private const val DISCOVERY_COVERAGE_THRESHOLD_MS = 90_000L
     }
 }
 
