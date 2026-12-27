@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -229,6 +230,41 @@ fun InsightsScreen(
                         Text("Artists that soundtracked this day", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         artistsForDay.take(6).forEach { artist ->
                             ArtworkStatRow(artist.albumArtUri, artist.artist, "Artist", formatListeningDurationCompact(artist.totalDurationMs), circular = true)
+                        }
+                    }
+                }
+            }
+
+            // Artwork wall: a visual catalogue of albums actually heard in this period.
+            InsightPanel(
+                title = "Your album wall",
+                subtitle = "A mosaic of the albums that made it into your listening."
+            ) {
+                val wallAlbums = summary.dailyAlbums.groupBy { it.albumKey }
+                    .values.map { entries ->
+                        entries.first().copy(totalDurationMs = entries.sumOf { it.totalDurationMs })
+                    }
+                    .sortedByDescending { it.totalDurationMs }
+                    .take(28)
+                if (wallAlbums.isEmpty()) {
+                    Text("Your album wall will fill as you explore more music.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    FlowRow(
+                        maxItemsInEachRow = 4,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        wallAlbums.forEach { album ->
+                            Column(Modifier.width(62.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SmartImage(
+                                    model = album.albumArtUri,
+                                    contentDescription = album.album,
+                                    modifier = Modifier.size(62.dp),
+                                    shape = RoundedCornerShape(11.dp),
+                                    targetSize = SmartImageCompactListTargetSize
+                                )
+                                Text(album.album, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
