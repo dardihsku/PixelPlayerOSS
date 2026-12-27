@@ -452,6 +452,78 @@ class PlaybackStatsRepositoryTest {
         assertThat(summary.mostDiverseMonth?.uniqueGenres).isEqualTo(2)
     }
 
+    @Test
+    fun `song discovery counts unique track sections rather than replayed duration`() = runTest {
+        val repository = createRepository()
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.of(2026, 4, 10)
+        val first = day.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        fun eventAt(offsetMinutes: Long, ranges: List<PlaybackStatsRepository.PlaybackPositionRange>) =
+            PlaybackStatsRepository.PlaybackEvent(
+                songId = "song-1",
+                timestamp = first + TimeUnit.MINUTES.toMillis(offsetMinutes) + 60_000L,
+                durationMs = 60_000L,
+                startTimestamp = first + TimeUnit.MINUTES.toMillis(offsetMinutes),
+                endTimestamp = first + TimeUnit.MINUTES.toMillis(offsetMinutes) + 60_000L,
+                positionRanges = ranges
+            )
+        fun range(start: Long, end: Long, minute: Long) =
+            PlaybackStatsRepository.PlaybackPositionRange(start, end, first + TimeUnit.MINUTES.toMillis(minute))
+
+        val firstTwo = listOf(
+            eventAt(0, listOf(range(0L, 57_000L, 0))),
+            eventAt(2, listOf(range(0L, 35_000L, 2)))
+        )
+        val beforeThreshold = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.ALL,
+            songs = listOf(song("song-1")),
+            allEvents = firstTwo,
+            nowMillis = first + TimeUnit.HOURS.toMillis(3)
+        )
+        assertThat(beforeThreshold.discoveries).isEmpty()
+
+        val withDifferentSections = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.ALL,
+            songs = listOf(song("song-1")),
+            allEvents = firstTwo + listOf(
+                eventAt(4, listOf(range(47_000L, 112_000L, 4), range(35_000L, 112_000L, 5)))
+            ),
+            nowMillis = first + TimeUnit.HOURS.toMillis(3)
+        )
+        assertThat(withDifferentSections.discoveries).hasSize(1)
+        assertThat(withDifferentSections.discoveries.single().songId).isEqualTo("song-1")
+    }
+
+    @Test
+    fun `album discovery requires three individually qualified tracks on one day`() = runTest {
+        val repository = createRepository()
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.of(2026, 4, 10)
+        val first = day.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        val songs = listOf(song("song-1"), song("song-2"), song("song-3"))
+        val events = songs.mapIndexed { index, item ->
+            val timestamp = first + TimeUnit.MINUTES.toMillis(index.toLong() * 3L)
+            PlaybackStatsRepository.PlaybackEvent(
+                songId = item.id,
+                timestamp = timestamp + 100_000L,
+                durationMs = 100_000L,
+                startTimestamp = timestamp,
+                endTimestamp = timestamp + 100_000L,
+                positionRanges = listOf(PlaybackStatsRepository.PlaybackPositionRange(0L, 90_000L, timestamp + 90_000L))
+            )
+        }
+
+        val summary = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.ALL,
+            songs = songs,
+            allEvents = events,
+            nowMillis = first + TimeUnit.HOURS.toMillis(2)
+        )
+
+        assertThat(summary.albumDiscoveries).hasSize(1)
+        assertThat(summary.albumDiscoveries.single().qualifyingSongs).isEqualTo(3)
+    }
+
     private fun withDefaultLocale(locale: Locale, block: () -> Unit) {
         val previous = Locale.getDefault()
         Locale.setDefault(locale)
