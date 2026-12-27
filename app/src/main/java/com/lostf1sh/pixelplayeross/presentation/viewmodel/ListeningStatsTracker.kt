@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -306,7 +307,6 @@ class ListeningStatsTracker @Inject constructor(
         scope = null
     }
 
-    @Suppress("UNUSED_PARAMETER")
     private fun persistPlayback(
         songId: String,
         listened: Long,
@@ -315,11 +315,26 @@ class ListeningStatsTracker @Inject constructor(
         fileIdentity: String?,
         positionRanges: List<PlaybackStatsRepository.PlaybackPositionRange>
     ) {
-        persistenceScope.launch {
-            runCatching {
-                persistPlaybackInternal(songId = songId, listened = listened, timestamp = timestamp, fileIdentity = fileIdentity, positionRanges = positionRanges)
-            }.onFailure { throwable ->
-                Timber.e(throwable, "Failed to persist listening session for song=%s", songId)
+        val persist = suspend {
+            persistPlaybackInternal(
+                songId = songId,
+                listened = listened,
+                timestamp = timestamp,
+                fileIdentity = fileIdentity,
+                positionRanges = positionRanges
+            )
+        }
+        if (forceSynchronous) {
+            runBlocking(Dispatchers.IO) {
+                runCatching { persist() }.onFailure { throwable ->
+                    Timber.e(throwable, "Failed to persist listening session for song=%s", songId)
+                }
+            }
+        } else {
+            persistenceScope.launch {
+                runCatching { persist() }.onFailure { throwable ->
+                    Timber.e(throwable, "Failed to persist listening session for song=%s", songId)
+                }
             }
         }
     }
