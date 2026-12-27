@@ -88,6 +88,7 @@ fun DistributionScreen(
     viewModel: DistributionViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val librarySongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val primaryAccentFallback = MaterialTheme.colorScheme.primary
     val tertiaryAccentFallback = MaterialTheme.colorScheme.tertiary
@@ -241,20 +242,22 @@ fun DistributionScreen(
                         isCurrentSong = false,
                         showMoreOptionsButton = false,
                         onMoreOptionsClick = { _ -> },
-                        onClick = { viewModel.selectItem(entry) }
+                        onClick = {
+                            librarySongs.firstOrNull { it.id == result.song.id }?.let(playerViewModel::playSong)
+                        }
                     )
                 }
                 is SearchResultItem.AlbumItem -> {
                     SearchResultAlbumItem(
                         album = result.album,
-                        onOpenClick = { viewModel.selectItem(entry) },
+                        onOpenClick = { navController.navigateSafely(Screen.AlbumDetail.createRoute(result.album.id)) },
                         onPlayClick = { playerViewModel.playAlbum(result.album) }
                     )
                 }
                 is SearchResultItem.ArtistItem -> {
                     SearchResultArtistItem(
                         artist = result.artist,
-                        onOpenClick = { viewModel.selectItem(entry) },
+                        onOpenClick = { navController.navigateSafely(Screen.ArtistDetail.createRoute(result.artist.id)) },
                         onPlayClick = { playerViewModel.playArtist(result.artist) }
                     )
                 }
@@ -830,7 +833,9 @@ fun DistributionScreen(
                 val overallShare = if (displaySummary.totalDurationMs > 0L) song.totalDurationMs.toDouble() / displaySummary.totalDurationMs.toDouble() * 100.0 else 0.0
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .clickable { librarySongs.firstOrNull { it.id == song.songId }?.let(playerViewModel::playSong) }
+                            .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
