@@ -4,17 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -227,7 +225,11 @@ fun InsightsScreen(
                 title = "Music diary",
                 subtitle = "Your days in albums and artists. Artwork marks every day you listened."
             ) {
-                val diaryArt = remember(summary) { summary.dailyAlbums.groupBy { it.date }.mapValues { (_, albums) -> albums.firstOrNull()?.albumArtUri } }
+                val diaryArt = remember(summary) {
+                    summary.dailyAlbums.groupBy { it.date }.mapValues { (_, albums) ->
+                        albums.maxByOrNull { it.totalDurationMs }?.albumArtUri
+                    }
+                }
                 val diaryDays = remember(summary) { summary.dailyAlbums.map { it.date }.toSet() + summary.dailyArtists.map { it.date } }
                 InsightsCalendar(
                     month = diaryMonth,
@@ -271,25 +273,29 @@ fun InsightsScreen(
                         entries.first().copy(totalDurationMs = entries.sumOf { it.totalDurationMs })
                     }
                     .sortedByDescending { it.totalDurationMs }
-                    .take(28)
+                    .take(50)
                 if (wallAlbums.isEmpty()) {
                     Text("Your album wall will fill as you explore more music.", style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    FlowRow(
-                        maxItemsInEachRow = 4,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        wallAlbums.forEach { album ->
-                            Column(Modifier.width(62.dp).clip(RoundedCornerShape(11.dp)).clickable { openLibraryAlbum(album.album, album.artists.firstOrNull()) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Five columns by ten rows: an artwork-only Topster grid.
+                    wallAlbums.chunked(5).forEach { albumRow ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            albumRow.forEach { album ->
                                 SmartImage(
                                     model = album.albumArtUri,
                                     contentDescription = album.album,
-                                    modifier = Modifier.size(62.dp),
-                                    shape = RoundedCornerShape(11.dp),
+                                    modifier = Modifier.weight(1f).aspectRatio(1f)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .clickable { openLibraryAlbum(album.album, album.artists.firstOrNull()) },
+                                    shape = RoundedCornerShape(5.dp),
                                     targetSize = SmartImageCompactListTargetSize
                                 )
-                                Text(album.album, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            repeat(5 - albumRow.size) {
+                                Spacer(Modifier.weight(1f).aspectRatio(1f))
                             }
                         }
                     }
@@ -466,7 +472,6 @@ private fun ArtworkStatRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InsightsCalendar(
     month: YearMonth,
@@ -489,45 +494,53 @@ private fun InsightsCalendar(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             listOf("M", "T", "W", "T", "F", "S", "S").forEach { day ->
-                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                     Text(day, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        FlowRow(
-            maxItemsInEachRow = 7,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            repeat(month.atDay(1).dayOfWeek.value - 1) { Spacer(Modifier.size(38.dp)) }
-            (1..month.lengthOfMonth()).forEach { day ->
-                val date = month.atDay(day)
-                val artwork = artworkByDate[date]
-                val active = date in activeDates
-                val selected = date == selectedDate
-                Box(
-                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp))
-                        .clickable { onDateSelected(date) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (artwork != null) {
-                        SmartImage(model = artwork, contentDescription = null, modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(10.dp), targetSize = SmartImageCompactListTargetSize)
+        val calendarCells: List<LocalDate?> =
+            List(month.atDay(1).dayOfWeek.value - 1) { null } +
+                (1..month.lengthOfMonth()).map(month::atDay)
+        calendarCells.chunked(7).forEach { week ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                week.forEach { date ->
+                    if (date == null) {
+                        Spacer(Modifier.weight(1f).aspectRatio(1f))
+                    } else {
+                        val artwork = artworkByDate[date]
+                        val active = date in activeDates
+                        val selected = date == selectedDate
+                        Box(
+                            modifier = Modifier.weight(1f).aspectRatio(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp))
+                                .clickable { onDateSelected(date) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (artwork != null) {
+                                SmartImage(model = artwork, contentDescription = null, modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(10.dp), targetSize = SmartImageCompactListTargetSize)
+                            }
+                            if (active && artwork != null) {
+                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+                            }
+                            Text(
+                                date.dayOfMonth.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (artwork != null) Color.White else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
                     }
-                    if (active && artwork != null) {
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
-                    }
-                    Text(
-                        day.toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (artwork != null) Color.White else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
-                    )
                 }
+                repeat(7 - week.size) { Spacer(Modifier.weight(1f).aspectRatio(1f)) }
             }
         }
-        Text("Artwork marks listening or discovery days. Tap a date to open its story.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Each day shows the album you listened to most. Tap a date to open its story.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
