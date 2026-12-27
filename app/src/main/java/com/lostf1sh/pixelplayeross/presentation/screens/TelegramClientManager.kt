@@ -18,6 +18,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.Dispatchers
@@ -624,7 +626,7 @@ object TelegramClientManager {
             if (latest != null && !latest.isSending) return@coroutineScope latest
 
             val matchingUpdate = kotlinx.coroutines.withTimeoutOrNull<TelegramSendUpdate>(60_000L) {
-                kotlinx.coroutines.flow.first(kotlinx.coroutines.flow.receiveAsFlow(updates)) {
+                updates.receiveAsFlow().first {
                     it.oldMessageId == messageId
                 }
             } ?: throw IllegalStateException("Telegram did not confirm the sent Spotify link in time.")
