@@ -267,7 +267,8 @@ class PlaybackStatsRepository @Inject constructor(
         range: StatsTimeRange,
         songs: List<Song>,
         nowMillis: Long = System.currentTimeMillis(),
-        anchorDate: LocalDate? = null
+        anchorDate: LocalDate? = null,
+        rankingLimit: Int = STATS_RANKING_LIMIT
     ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
         val allEvents = reconcileEventsWithSongs(songs, readEvents())
@@ -277,6 +278,7 @@ class PlaybackStatsRepository @Inject constructor(
             nowMillis = nowMillis,
             allEvents = allEvents,
             zoneId = zoneId,
+            rankingLimit = rankingLimit,
             anchorDate = anchorDate
         )
     }
@@ -846,30 +848,25 @@ class PlaybackStatsRepository @Inject constructor(
         range: StatsTimeRange,
         songs: List<Song>,
         nowMillis: Long = System.currentTimeMillis(),
-        anchorDate: LocalDate? = null
+        anchorDate: LocalDate? = null,
+        additionalScope: Pair<String, String>? = null,
+        rankingLimit: Int = STATS_RANKING_LIMIT
     ): PlaybackStatsSummary = withContext(Dispatchers.IO) {
-        val normalizedValue = value.trim()
-        val scopedSongs = when (scope.lowercase(Locale.ROOT)) {
-            "song" -> songs.filter { it.id == normalizedValue }
-            "album" -> songs.filter {
-                it.albumId.toString() == normalizedValue || it.album.equals(normalizedValue, ignoreCase = true)
+        fun songsForScope(scopeName: String, rawValue: String): List<Song> {
+            val normalizedValue = rawValue.trim()
+            return when (scopeName.lowercase(Locale.ROOT)) {
+                "song" -> songs.filter { it.id == normalizedValue }
+                "album" -> songs.filter { it.albumId.toString() == normalizedValue || it.album.equals(normalizedValue, ignoreCase = true) }
+                "artist" -> songs.filter { song -> statsArtistNames(song).any { it.equals(normalizedValue, ignoreCase = true) } || song.artistId.toString() == normalizedValue }
+                "genre" -> songs.filter { song -> GenreParser.split(song.genre).any { it.equals(normalizedValue, ignoreCase = true) } }
+                else -> emptyList()
             }
-            "artist" -> songs.filter { song ->
-                statsArtistNames(song).any { it.equals(normalizedValue, ignoreCase = true) } ||
-                    song.artistId.toString() == normalizedValue
-            }
-            "genre" -> songs.filter { song ->
-                GenreParser.split(song.genre).any { it.equals(normalizedValue, ignoreCase = true) }
-            }
-            else -> emptyList()
         }
+        val scopedSongs = (songsForScope(scope, value) + additionalScope?.let { songsForScope(it.first, it.second) }.orEmpty()).distinctBy { it.id }
         buildSummaryFromEvents(
-            range = range,
-            songs = scopedSongs,
-            nowMillis = nowMillis,
+            range = range, songs = scopedSongs, nowMillis = nowMillis,
             allEvents = reconcileEventsWithSongs(songs, readEvents()),
-            zoneId = ZoneId.systemDefault(),
-            anchorDate = anchorDate
+            zoneId = ZoneId.systemDefault(), rankingLimit = rankingLimit, anchorDate = anchorDate
         )
     }
 
@@ -915,18 +912,18 @@ class PlaybackStatsRepository @Inject constructor(
         value: String?,
         range: StatsTimeRange,
         songs: List<Song>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        additionalScope: Pair<String, String>? = null
     ): PlaybackDistributionBreakdown = withContext(Dispatchers.IO) {
         val zone = ZoneId.systemDefault()
-        val scopedSongs = when (scope?.lowercase(Locale.ROOT)) {
-            "song" -> songs.filter { it.id == value }
-            "album" -> songs.filter { it.albumId.toString() == value || it.album.equals(value.orEmpty(), true) }
-            "artist" -> songs.filter { song ->
-                statsArtistNames(song).any { it.equals(value.orEmpty(), true) } || song.artistId.toString() == value
-            }
-            "genre" -> songs.filter { song -> GenreParser.split(song.genre).any { it.equals(value.orEmpty(), true) } }
+        fun songsForScope(scopeName: String?, rawValue: String?): List<Song> = when (scopeName?.lowercase(Locale.ROOT)) {
+            "song" -> songs.filter { it.id == rawValue }
+            "album" -> songs.filter { it.albumId.toString() == rawValue || it.album.equals(rawValue.orEmpty(), true) }
+            "artist" -> songs.filter { song -> statsArtistNames(song).any { it.equals(rawValue.orEmpty(), true) } || song.artistId.toString() == rawValue }
+            "genre" -> songs.filter { song -> GenreParser.split(song.genre).any { it.equals(rawValue.orEmpty(), true) } }
             else -> songs
         }
+        val scopedSongs = (songsForScope(scope, value) + additionalScope?.let { songsForScope(it.first, it.second) }.orEmpty()).distinctBy { it.id }
         val events = reconcileEventsWithSongs(songs, readEvents())
         val (lower, upper) = range.resolveBounds(events, nowMillis, zone)
         val allowedIds = scopedSongs.mapTo(HashSet()) { it.id }

@@ -43,13 +43,11 @@ class DistributionViewModel @Inject constructor(
     data class AlbumTrackComparison(
         val title: String,
         val artist: String,
+        val albumTitle: String,
         val albumArtUri: String?,
-        val inFirstAlbum: Boolean,
-        val inSecondAlbum: Boolean,
-        val firstDurationMs: Long,
-        val firstPlayCount: Int,
-        val secondDurationMs: Long,
-        val secondPlayCount: Int
+        val isFirstAlbum: Boolean,
+        val durationMs: Long,
+        val playCount: Int
     )
 
     data class CustomRangeComparison(
@@ -68,6 +66,9 @@ class DistributionViewModel @Inject constructor(
         val comparisonItem: SearchEntry? = null,
         val isChoosingComparison: Boolean = false,
         val comparisonSummary: PlaybackStatsSummary? = null,
+        val comparisonBreakdown: PlaybackStatsRepository.PlaybackDistributionBreakdown? = null,
+        val combinedSummary: PlaybackStatsSummary? = null,
+        val combinedBreakdown: PlaybackStatsRepository.PlaybackDistributionBreakdown? = null,
         val comparisonError: Boolean = false,
         val periodComparisonEnabled: Boolean = false,
         val periodComparisonSummary: PlaybackStatsSummary? = null,
@@ -173,6 +174,9 @@ class DistributionViewModel @Inject constructor(
                 selectedItem = entry,
                 comparisonItem = null,
                 comparisonSummary = null,
+                comparisonBreakdown = null,
+                combinedSummary = null,
+                combinedBreakdown = null,
                 comparisonError = false,
                 customRangeComparison = null,
                 customRangeError = false,
@@ -199,6 +203,9 @@ class DistributionViewModel @Inject constructor(
                 searchError = false,
                 comparisonItem = null,
                 comparisonSummary = null,
+                comparisonBreakdown = null,
+                combinedSummary = null,
+                combinedBreakdown = null,
                 comparisonError = false
             )
         }
@@ -217,6 +224,9 @@ class DistributionViewModel @Inject constructor(
                 query = "",
                 results = emptyList(),
                 comparisonSummary = null,
+                comparisonBreakdown = null,
+                combinedSummary = null,
+                combinedBreakdown = null,
                 comparisonError = false
             )
         }
@@ -228,6 +238,9 @@ class DistributionViewModel @Inject constructor(
             it.copy(
                 comparisonItem = null,
                 comparisonSummary = null,
+                comparisonBreakdown = null,
+                combinedSummary = null,
+                combinedBreakdown = null,
                 comparisonError = false,
                 isChoosingComparison = false,
                 query = "",
@@ -282,6 +295,9 @@ class DistributionViewModel @Inject constructor(
                 selectedItem = null,
                 comparisonItem = null,
                 comparisonSummary = null,
+                comparisonBreakdown = null,
+                combinedSummary = null,
+                combinedBreakdown = null,
                 comparisonError = false,
                 customRangeComparison = null,
                 customRangeLoading = false,
@@ -358,9 +374,9 @@ class DistributionViewModel @Inject constructor(
                         .groupingBy { it.albumId.toString() }
                         .eachCount()
                     val summary = if (item == null) {
-                        playbackStatsRepository.loadSummary(range, songs, nowMillis)
+                        playbackStatsRepository.loadSummary(range, songs, nowMillis, rankingLimit = 50)
                     } else {
-                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs, nowMillis)
+                        playbackStatsRepository.loadScopedSummary(item.scope, item.value, range, songs, nowMillis, rankingLimit = 50)
                     }
                     val breakdown = playbackStatsRepository.loadDistributionBreakdown(
                         scope = item?.scope,
@@ -371,7 +387,7 @@ class DistributionViewModel @Inject constructor(
                     )
                     val comparisonSummary = try {
                         comparisonItem?.let {
-                            playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs, nowMillis)
+                            playbackStatsRepository.loadScopedSummary(it.scope, it.value, range, songs, nowMillis, rankingLimit = 50)
                         }
                     } catch (cancellation: CancellationException) {
                         throw cancellation
@@ -379,44 +395,40 @@ class DistributionViewModel @Inject constructor(
                         Timber.w(error, "Failed to load item comparison")
                         null
                     }
-                    val albumTrackComparisons = if (
-                        item?.scope == "album" && comparisonItem?.scope == "album"
-                    ) {
-                        val firstAlbumSongs = librarySongs.filter {
-                            it.albumId.toString() == item?.value.orEmpty() || it.album.equals(item?.value.orEmpty(), true)
-                        }
-                        val secondAlbumSongs = librarySongs.filter {
-                            it.albumId.toString() == comparisonItem?.value.orEmpty() || it.album.equals(comparisonItem?.value.orEmpty(), true)
-                        }
+                    val comparisonBreakdown = try {
+                        comparisonItem?.let { playbackStatsRepository.loadDistributionBreakdown(it.scope, it.value, range, songs, nowMillis) }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Exception) {
+                        Timber.w(error, "Failed to load comparison distribution")
+                        null
+                    }
+                    val isAlbumPair = item?.scope == "album" && comparisonItem?.scope == "album"
+                    val combinedSummary = if (isAlbumPair) playbackStatsRepository.loadScopedSummary(
+                        item!!.scope, item!!.value, range, songs, nowMillis,
+                        additionalScope = comparisonItem!!.scope to comparisonItem!!.value, rankingLimit = 50
+                    ) else null
+                    val combinedBreakdown = if (isAlbumPair) playbackStatsRepository.loadDistributionBreakdown(
+                        item!!.scope, item!!.value, range, songs, nowMillis,
+                        additionalScope = comparisonItem!!.scope to comparisonItem!!.value
+                    ) else null
+                    val albumTrackComparisons = if (isAlbumPair) {
+                        val firstAlbumSongs = librarySongs.filter { it.albumId.toString() == item!!.value || it.album.equals(item!!.value, true) }
+                        val secondAlbumSongs = librarySongs.filter { it.albumId.toString() == comparisonItem!!.value || it.album.equals(comparisonItem!!.value, true) }
                         val firstStats = summary.songs.associateBy { it.songId }
                         val secondStats = comparisonSummary?.songs.orEmpty().associateBy { it.songId }
-                        val trackKey: (com.lostf1sh.pixelplayeross.data.model.Song) -> String = {
-                            "${it.title.trim().lowercase()}|${it.displayArtist.trim().lowercase()}"
-                        }
-                        val firstByTitle = firstAlbumSongs.associateBy(trackKey)
-                        val secondByTitle = secondAlbumSongs.associateBy(trackKey)
-                        (firstByTitle.keys + secondByTitle.keys).mapNotNull { key ->
-                            val firstSong = firstByTitle[key]
-                            val secondSong = secondByTitle[key]
-                            val song = firstSong ?: secondSong ?: return@mapNotNull null
-                            val firstPlayback = firstSong?.let { firstStats[it.id] }
-                            val secondPlayback = secondSong?.let { secondStats[it.id] }
-                            AlbumTrackComparison(
-                                title = song.title,
-                                artist = song.displayArtist,
-                                albumArtUri = song.albumArtUriString,
-                                inFirstAlbum = firstSong != null,
-                                inSecondAlbum = secondSong != null,
-                                firstDurationMs = firstPlayback?.totalDurationMs ?: 0L,
-                                firstPlayCount = firstPlayback?.playCount ?: 0,
-                                secondDurationMs = secondPlayback?.totalDurationMs ?: 0L,
-                                secondPlayCount = secondPlayback?.playCount ?: 0
-                            )
-                        }.sortedBy { track ->
-                            (firstAlbumSongs.firstOrNull { it.title.equals(track.title, true) && it.displayArtist.equals(track.artist, true) }?.trackNumber
-                                ?: secondAlbumSongs.firstOrNull { it.title.equals(track.title, true) && it.displayArtist.equals(track.artist, true) }?.trackNumber
-                                ?: Int.MAX_VALUE)
-                        }
+                        (firstAlbumSongs.map { it to true } + secondAlbumSongs.map { it to false })
+                            .distinctBy { it.first.id }
+                            .map { (song, isFirst) ->
+                                val playback = (if (isFirst) firstStats else secondStats)[song.id]
+                                AlbumTrackComparison(
+                                    title = song.title, artist = song.displayArtist,
+                                    albumTitle = if (isFirst) item!!.title else comparisonItem!!.title,
+                                    albumArtUri = song.albumArtUriString, isFirstAlbum = isFirst,
+                                    durationMs = playback?.totalDurationMs ?: 0L, playCount = playback?.playCount ?: 0
+                                )
+                            }
+                            .sortedWith(compareByDescending<AlbumTrackComparison> { it.durationMs }.thenBy { it.title.lowercase() })
                     } else emptyList()
                     val periodSummary = try {
                         if (previousAnchorDate == null) null
@@ -437,6 +449,9 @@ class DistributionViewModel @Inject constructor(
                         summary = summary,
                         breakdown = breakdown,
                         comparisonSummary = comparisonSummary,
+                        comparisonBreakdown = comparisonBreakdown,
+                        combinedSummary = combinedSummary,
+                        combinedBreakdown = combinedBreakdown,
                         comparisonError = comparisonItem != null && comparisonSummary == null,
                         periodSummary = periodSummary,
                         periodError = periodComparisonEnabled && periodSummary == null,
@@ -451,6 +466,9 @@ class DistributionViewModel @Inject constructor(
                         summary = loaded.summary,
                         breakdown = loaded.breakdown,
                         comparisonSummary = loaded.comparisonSummary,
+                        comparisonBreakdown = loaded.comparisonBreakdown,
+                        combinedSummary = loaded.combinedSummary,
+                        combinedBreakdown = loaded.combinedBreakdown,
                         comparisonError = loaded.comparisonError,
                         periodComparisonSummary = loaded.periodSummary,
                         periodComparisonError = loaded.periodError,
@@ -471,6 +489,9 @@ class DistributionViewModel @Inject constructor(
                         summary = null,
                         breakdown = null,
                         comparisonSummary = null,
+                        comparisonBreakdown = null,
+                        combinedSummary = null,
+                        combinedBreakdown = null,
                         comparisonError = it.comparisonItem != null,
                         periodComparisonSummary = null,
                         periodComparisonError = it.periodComparisonEnabled,
@@ -486,6 +507,9 @@ class DistributionViewModel @Inject constructor(
         val summary: PlaybackStatsSummary,
         val breakdown: PlaybackDistributionBreakdown,
         val comparisonSummary: PlaybackStatsSummary?,
+        val comparisonBreakdown: PlaybackStatsRepository.PlaybackDistributionBreakdown?,
+        val combinedSummary: PlaybackStatsSummary?,
+        val combinedBreakdown: PlaybackStatsRepository.PlaybackDistributionBreakdown?,
         val comparisonError: Boolean,
         val periodSummary: PlaybackStatsSummary?,
         val periodError: Boolean,

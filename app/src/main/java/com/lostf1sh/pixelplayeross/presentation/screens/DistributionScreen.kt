@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +51,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.graphics.drawable.BitmapDrawable
+import androidx.palette.graphics.Palette
+import coil.imageLoader
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.RoundedCornerShape
 import java.time.LocalDate
 import java.time.DayOfWeek
@@ -79,8 +88,18 @@ fun DistributionScreen(
     viewModel: DistributionViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val albumAAccent by produceState(MaterialTheme.colorScheme.primary, state.selectedItem?.imageUrl) {
+        value = loadArtworkAccentColor(context, state.selectedItem?.imageUrl, MaterialTheme.colorScheme.primary)
+    }
+    val albumBAccent by produceState(MaterialTheme.colorScheme.tertiary, state.comparisonItem?.imageUrl) {
+        value = loadArtworkAccentColor(context, state.comparisonItem?.imageUrl, MaterialTheme.colorScheme.tertiary)
+    }
     val summary = state.summary
     val breakdown = state.breakdown
+    val comparisonBreakdown = state.comparisonBreakdown
+    val displaySummary = state.combinedSummary ?: summary
+    val displayBreakdown = state.combinedBreakdown ?: breakdown
     var usePlayCount by remember { mutableStateOf(false) }
     var selectedMix by remember { mutableStateOf("Songs") }
     var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -317,7 +336,7 @@ fun DistributionScreen(
                 Text("Couldn't load this listening data.", color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = viewModel::retryCurrentSummary) { Text("Retry") }
             }
-        } else if (summary != null && summary.hasListeningActivity()) {
+        } else if (summary != null && displaySummary != null && displaySummary.hasListeningActivity()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DistributionHeroCard(
@@ -373,84 +392,84 @@ fun DistributionScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                val leadingArtist = summary.topArtists.firstOrNull()
-                val leadingArtistShare = if (leadingArtist != null && summary.totalDurationMs > 0L) {
-                    leadingArtist.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0
+                val leadingArtist = displaySummary.topArtists.firstOrNull()
+                val leadingArtistShare = if (leadingArtist != null && displaySummary.totalDurationMs > 0L) {
+                    leadingArtist.totalDurationMs.toDouble() / displaySummary.totalDurationMs.toDouble() * 100.0
                 } else 0.0
-                val rangeDays = if (summary.startTimestamp != null) {
+                val rangeDays = if (displaySummary.startTimestamp != null) {
                     val zone = java.time.ZoneId.systemDefault()
-                    val startDay = java.time.Instant.ofEpochMilli(summary.startTimestamp).atZone(zone).toLocalDate()
-                    val endDay = java.time.Instant.ofEpochMilli(summary.endTimestamp).atZone(zone).toLocalDate()
+                    val startDay = java.time.Instant.ofEpochMilli(displaySummary.startTimestamp).atZone(zone).toLocalDate()
+                    val endDay = java.time.Instant.ofEpochMilli(displaySummary.endTimestamp).atZone(zone).toLocalDate()
                     java.time.temporal.ChronoUnit.DAYS.between(startDay, endDay).toInt().coerceAtLeast(1) + 1
-                } else summary.activeDays.coerceAtLeast(1)
-                val consistency = (summary.activeDays.toDouble() / rangeDays.toDouble() * 100.0).coerceIn(0.0, 100.0)
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Listening personality", style = MaterialTheme.typography.titleSmall, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                } else displaySummary.activeDays.coerceAtLeast(1)
+                val consistency = (displaySummary.activeDays.toDouble() / rangeDays.toDouble() * 100.0).coerceIn(0.0, 100.0)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Listening personality", style = MaterialTheme.typography.titleLarge, fontFamily = RoundedSans, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         if (leadingArtist != null) {
                             Text(
                                 "Artist loyalty · ${leadingArtist.artist} takes ${String.format(java.util.Locale.getDefault(), "%.1f%%", leadingArtistShare)} of your listening time.",
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                         Text(
-                            "Discovery · ${summary.newSongsDiscovered} new songs and ${summary.newArtistsDiscovered} new artists first appeared in this period.",
-                            style = MaterialTheme.typography.bodySmall
+                            "Discovery · ${displaySummary.newSongsDiscovered} new songs and ${displaySummary.newArtistsDiscovered} new artists first appeared in this period.",
+                            style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
                             "Listening consistency · ${String.format(java.util.Locale.getDefault(), "%.1f%%", consistency)} of days in this period had listening.",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                        if (summary.peakDayLabel != null && summary.peakDayDurationMs > 0L) {
+                        if (displaySummary.peakDayLabel != null && displaySummary.peakDayDurationMs > 0L) {
                             Text(
-                                "Favourite weekday · ${summary.peakDayLabel} · ${formatListeningDurationCompact(summary.peakDayDurationMs)} total.",
-                                style = MaterialTheme.typography.bodySmall
+                                "Favourite weekday · ${displaySummary.peakDayLabel} · ${formatListeningDurationCompact(displaySummary.peakDayDurationMs)} total.",
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
                 }
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Listening DNA", style = MaterialTheme.typography.titleSmall, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Listening DNA", style = MaterialTheme.typography.titleLarge, fontFamily = RoundedSans, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DistributionQuickStat(label = "ARTISTS", value = summary.uniqueArtists.toString(), modifier = Modifier.weight(1f))
-                            DistributionQuickStat(label = "ALBUMS", value = summary.uniqueAlbums.toString(), modifier = Modifier.weight(1f))
-                            DistributionQuickStat(label = "GENRES", value = summary.uniqueGenres.toString(), modifier = Modifier.weight(1f))
+                            DistributionQuickStat(label = "ARTISTS", value = displaySummary.uniqueArtists.toString(), modifier = Modifier.weight(1f))
+                            DistributionQuickStat(label = "ALBUMS", value = displaySummary.uniqueAlbums.toString(), modifier = Modifier.weight(1f))
+                            DistributionQuickStat(label = "GENRES", value = displaySummary.uniqueGenres.toString(), modifier = Modifier.weight(1f))
                         }
                         Text(
-                            "Replay score · ${String.format(java.util.Locale.getDefault(), "%.2f", summary.averagePlaysPerSong)} plays per played track on average.",
-                            style = MaterialTheme.typography.bodySmall
+                            "Replay score · ${String.format(java.util.Locale.getDefault(), "%.2f", displaySummary.averagePlaysPerSong)} plays per played track on average.",
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                        summary.mostReplayedSongInDay?.let { record ->
+                        displaySummary.mostReplayedSongInDay?.let { record ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 SmartImage(model = record.albumArtUri, contentDescription = record.title, modifier = Modifier.size(42.dp), shape = RoundedCornerShape(8.dp), targetSize = SmartImageCompactListTargetSize)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Most replayed in one day", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(record.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text("${record.date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} · ${record.playCount} plays · ${formatListeningDurationCompact(record.totalDurationMs)}", style = MaterialTheme.typography.labelSmall)
+                                    Text("Most replayed in one day", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(record.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("${record.date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))} · ${record.playCount} plays · ${formatListeningDurationCompact(record.totalDurationMs)}", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
-                        summary.mostDiverseMonth?.let { record ->
+                        displaySummary.mostDiverseMonth?.let { record ->
                             Text(
                                 "Most diverse month · ${record.yearMonth.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())} ${record.yearMonth.year} · ${record.uniqueGenres} genres across ${record.playCount} plays.",
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        val currentSongIds = summary.songs.mapTo(HashSet()) { it.songId }
+                        val currentSongIds = displaySummary.songs.mapTo(HashSet()) { it.songId }
                         val fadedFavourite = state.periodComparisonSummary?.topSongs?.firstOrNull { it.songId !in currentSongIds }
                         if (state.periodComparisonEnabled && fadedFavourite != null) {
                             Text(
                                 "Faded from rotation · ${fadedFavourite.title} by ${fadedFavourite.artist} was a previous-period favourite but has no recorded plays in this period.",
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                         if (state.selectedRange == StatsTimeRange.YEAR) {
-                            val standoutMonth = summary.timeline.maxByOrNull { it.totalDurationMs }
+                            val standoutMonth = displaySummary.timeline.maxByOrNull { it.totalDurationMs }
                             if (standoutMonth != null && standoutMonth.totalDurationMs > 0L) {
                                 Text(
                                     "Monthly recap highlight · ${standoutMonth.label} was your biggest listening month with ${formatListeningDurationCompact(standoutMonth.totalDurationMs)}.",
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
@@ -496,6 +515,7 @@ fun DistributionScreen(
                         comparisonTitle = comparisonItem.title,
                         comparison = comparisonSummary,
                         albumTrackComparisons = if (state.selectedItem?.scope == "album" && comparisonItem.scope == "album") state.albumTrackComparisons else emptyList(),
+                        combinedTotalDurationMs = state.combinedSummary?.totalDurationMs,
                         onClear = viewModel::clearComparison
                     )
                 } else if (state.comparisonError) {
@@ -527,15 +547,15 @@ fun DistributionScreen(
                 }
             }
             val mixEntries = when (selectedMix) {
-                "Albums" -> summary.topAlbums.map { it.album to it.totalDurationMs }
-                "Artists" -> summary.topArtists.map { it.artist to it.totalDurationMs }
-                "Genres" -> summary.topGenres.map { it.genre to it.totalDurationMs }
-                else -> summary.topSongs.map { it.title to it.totalDurationMs }
+                "Albums" -> displaySummary.topAlbums.take(50).map { it.album to it.totalDurationMs }
+                "Artists" -> displaySummary.topArtists.take(50).map { it.artist to it.totalDurationMs }
+                "Genres" -> displaySummary.topGenres.take(50).map { it.genre to it.totalDurationMs }
+                else -> displaySummary.topSongs.map { it.title to it.totalDurationMs }
             }
             DistributionMixSection(
                 title = "$selectedMix listening share",
                 entries = mixEntries,
-                totalDurationMs = summary.totalDurationMs
+                totalDurationMs = displaySummary.totalDurationMs
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
@@ -550,7 +570,7 @@ fun DistributionScreen(
                 )
             }
 
-            if (breakdown != null) {
+            if (displayBreakdown != null) {
                 DistributionSectionTitle("Listening calendar")
                 val today = LocalDate.now()
                 val firstDate = when (state.selectedRange) {
@@ -563,23 +583,65 @@ fun DistributionScreen(
                 val calendarStart = firstDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 val calendarDays = (0..java.time.temporal.ChronoUnit.DAYS.between(calendarStart, today).toInt())
                     .map { calendarStart.plusDays(it.toLong()) }
-                val durationByDate = breakdown.days.associate { it.date to it.totalDurationMs }
-                val countByDate = breakdown.days.associate { it.date to it.playCount }
+                val durationByDate = displayBreakdown.days.associate { it.date to it.totalDurationMs }
+                val countByDate = displayBreakdown.days.associate { it.date to it.playCount }
+                val firstDurationByDate = breakdown?.days.orEmpty().associate { it.date to it.totalDurationMs }
+                val secondDurationByDate = comparisonBreakdown?.days.orEmpty().associate { it.date to it.totalDurationMs }
+                val firstCountByDate = breakdown?.days.orEmpty().associate { it.date to it.playCount }
+                val secondCountByDate = comparisonBreakdown?.days.orEmpty().associate { it.date to it.playCount }
                 val maxDaily = (if (usePlayCount) countByDate.values.maxOrNull()?.toLong() else durationByDate.values.maxOrNull())?.coerceAtLeast(1L) ?: 1L
+                val sharedHeatmapMax = if (usePlayCount) {
+                    maxOf(firstCountByDate.values.maxOrNull()?.toLong() ?: 0L, secondCountByDate.values.maxOrNull()?.toLong() ?: 0L, 1L)
+                } else {
+                    maxOf(firstDurationByDate.values.maxOrNull() ?: 0L, secondDurationByDate.values.maxOrNull() ?: 0L, 1L)
+                }
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.combinedSummary != null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(albumAAccent))
+                                    Text("A · ${state.selectedItem?.title.orEmpty()}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(albumBAccent))
+                                    Text("B · ${state.comparisonItem?.title.orEmpty()}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                            }
+                        }
+                        var lastMonth: java.time.YearMonth? = null
                         calendarDays.chunked(7).forEach { week ->
+                            val monthForWeek = java.time.YearMonth.from(week.firstOrNull { it.dayOfMonth == 1 } ?: week.first())
+                            if (monthForWeek != lastMonth) {
+                                Text(
+                                    monthForWeek.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + " " + monthForWeek.year,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                lastMonth = monthForWeek
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 week.forEach { date ->
                                     val value = if (usePlayCount) countByDate[date]?.toLong() ?: 0L else durationByDate[date] ?: 0L
+                                    val firstValue = if (usePlayCount) firstCountByDate[date]?.toLong() ?: 0L else firstDurationByDate[date] ?: 0L
+                                    val secondValue = if (usePlayCount) secondCountByDate[date]?.toLong() ?: 0L else secondDurationByDate[date] ?: 0L
                                     val intensity = if (value == 0L) 0.08f else (0.22f + 0.78f * value.toFloat() / maxDaily.toFloat()).coerceIn(0.22f, 1f)
+                                    val firstIntensity = if (firstValue == 0L) 0.08f else (0.22f + 0.78f * firstValue.toFloat() / sharedHeatmapMax.toFloat()).coerceIn(0.22f, 1f)
+                                    val secondIntensity = if (secondValue == 0L) 0.08f else (0.22f + 0.78f * secondValue.toFloat() / sharedHeatmapMax.toFloat()).coerceIn(0.22f, 1f)
                                     Box(
                                         Modifier.weight(1f).aspectRatio(1f)
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = intensity))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
                                             .clickable { selectedCalendarDate = date },
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        Row(Modifier.fillMaxSize()) {
+                                            Box(Modifier.weight(1f).fillMaxSize().background(albumAAccent.copy(alpha = if (state.combinedSummary != null) firstIntensity else intensity)))
+                                            if (state.combinedSummary != null) {
+                                                Box(Modifier.weight(1f).fillMaxSize().background(albumBAccent.copy(alpha = secondIntensity)))
+                                            }
+                                        }
                                         Text(
                                             date.dayOfMonth.toString(),
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
@@ -598,7 +660,7 @@ fun DistributionScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            summary.dailyHighlights.firstOrNull { it.date == date }?.let { highlight ->
+                            displaySummary.dailyHighlights.firstOrNull { it.date == date }?.let { highlight ->
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SmartImage(model = highlight.albumArtUri, contentDescription = highlight.title, modifier = Modifier.size(38.dp), shape = RoundedCornerShape(7.dp), targetSize = SmartImageCompactListTargetSize)
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -617,7 +679,7 @@ fun DistributionScreen(
                     }
                 }
 
-                val busiestDate = breakdown.days.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val busiestDate = displayBreakdown.days.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
                 if (busiestDate != null && (if (usePlayCount) busiestDate.playCount > 0 else busiestDate.totalDurationMs > 0L)) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -637,8 +699,8 @@ fun DistributionScreen(
                     }
                 }
 
-                val busiestHour = breakdown.hours.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
-                val busiestWeekday = breakdown.weekdays.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val busiestHour = displayBreakdown.hours.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val busiestWeekday = displayBreakdown.weekdays.maxByOrNull { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
                 if ((busiestHour?.totalDurationMs ?: 0L) > 0L || (busiestWeekday?.totalDurationMs ?: 0L) > 0L) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -662,7 +724,7 @@ fun DistributionScreen(
                 }
 
                 DistributionSectionTitle("By hour of day")
-                val hourlyValues = breakdown.hours.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+                val hourlyValues = displayBreakdown.hours.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
                 val maxHourly = (hourlyValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Row(
@@ -670,7 +732,7 @@ fun DistributionScreen(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.Bottom
                     ) {
-                        breakdown.hours.forEachIndexed { index, hour ->
+                        displayBreakdown.hours.forEachIndexed { index, hour ->
                             val value = hourlyValues[index]
                             Column(
                                 Modifier.weight(1f),
@@ -695,23 +757,17 @@ fun DistributionScreen(
                     }
                 }
 
-                val busiestHours = breakdown.hours
-                    .filter { it.totalDurationMs > 0L }
-                    .sortedByDescending { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
-                    .take(6)
-                if (busiestHours.isNotEmpty()) {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Most active hours", style = MaterialTheme.typography.titleSmall, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                            busiestHours.chunked(2).forEach { rowHours ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    rowHours.forEach { hour ->
-                                        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(9.dp)) {
-                                            Text(String.format(java.util.Locale.getDefault(), "%02d:00", hour.hour), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                            Text(if (usePlayCount) "${hour.playCount} plays" else formatListeningDurationCompact(hour.totalDurationMs), style = MaterialTheme.typography.bodySmall)
-                                        }
-                                    }
-                                    if (rowHours.size == 1) Spacer(Modifier.weight(1f))
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Every hour ranked", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                        displayBreakdown.hours.sortedByDescending { it.totalDurationMs }.forEachIndexed { index, hour ->
+                            val share = if (displayBreakdown.totalDurationMs > 0L) hour.totalDurationMs.toDouble() / displayBreakdown.totalDurationMs.toDouble() * 100.0 else 0.0
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.size(20.dp))
+                                Text(String.format(java.util.Locale.getDefault(), "%02d:00", hour.hour), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(formatListeningDurationCompact(hour.totalDurationMs), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(String.format(java.util.Locale.getDefault(), "%.1f%%", share), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -719,17 +775,17 @@ fun DistributionScreen(
                 }
 
                 DistributionSectionTitle("By weekday")
-                val weekdayValues = breakdown.weekdays.map { it.totalDurationMs }
+                val weekdayValues = displayBreakdown.weekdays.map { it.totalDurationMs }
                 val maxWeekday = (weekdayValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        breakdown.weekdays.forEachIndexed { index, day ->
+                        displayBreakdown.weekdays.forEachIndexed { index, day ->
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                 Box(Modifier.weight(3f).height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                                     Box(Modifier.fillMaxWidth(weekdayValues[index].toFloat() / maxWeekday.toFloat()).height(9.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary))
                                 }
-                                val share = if (breakdown.totalDurationMs > 0L) day.totalDurationMs.toDouble() / breakdown.totalDurationMs.toDouble() * 100.0 else 0.0
+                                val share = if (displayBreakdown.totalDurationMs > 0L) day.totalDurationMs.toDouble() / displayBreakdown.totalDurationMs.toDouble() * 100.0 else 0.0
                                 Column(modifier = Modifier.weight(1.35f), horizontalAlignment = Alignment.End) {
                                     Text(formatListeningDurationCompact(day.totalDurationMs), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                     Text(String.format(java.util.Locale.getDefault(), "%.1f%%", share), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -741,11 +797,11 @@ fun DistributionScreen(
             }
 
             DistributionSectionTitle("Listening over time")
-            val timelineValues = summary.timeline.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
+            val timelineValues = displaySummary.timeline.map { if (usePlayCount) it.playCount.toLong() else it.totalDurationMs }
             val timelineMax = (timelineValues.maxOrNull() ?: 0L).coerceAtLeast(1L)
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    summary.timeline.forEachIndexed { index, entry ->
+                    displaySummary.timeline.forEachIndexed { index, entry ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                 Text(entry.label, style = MaterialTheme.typography.bodyMedium)
@@ -767,9 +823,9 @@ fun DistributionScreen(
             }
 
             DistributionSectionTitle("Top songs")
-            summary.topSongs.take(10).forEachIndexed { index, song ->
+            displaySummary.topSongs.take(10).forEachIndexed { index, song ->
                 val albumShare = if (song.albumTotalDurationMs > 0L) song.totalDurationMs.toDouble() / song.albumTotalDurationMs.toDouble() * 100.0 else 0.0
-                val overallShare = if (summary.totalDurationMs > 0L) song.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0 else 0.0
+                val overallShare = if (displaySummary.totalDurationMs > 0L) song.totalDurationMs.toDouble() / displaySummary.totalDurationMs.toDouble() * 100.0 else 0.0
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -789,7 +845,11 @@ fun DistributionScreen(
                             Text(song.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             Text(song.album.ifBlank { "Unknown album" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             Text(
-                                String.format(java.util.Locale.getDefault(), "%.1f%% of album · %.1f%% overall", albumShare, overallShare),
+                                if (state.combinedSummary != null) {
+                                    String.format(java.util.Locale.getDefault(), "%.1f%% of combined listening", overallShare)
+                                } else {
+                                    String.format(java.util.Locale.getDefault(), "%.1f%% of album · %.1f%% overall", albumShare, overallShare)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -799,7 +859,7 @@ fun DistributionScreen(
                 }
             }
             DistributionSectionTitle("Top artists")
-            summary.topArtists.take(10).forEachIndexed { index, artist ->
+            displaySummary.topArtists.take(10).forEachIndexed { index, artist ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow).clickable {
@@ -818,13 +878,14 @@ fun DistributionScreen(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(artist.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                        Text("${artist.uniqueSongs} songs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val artistShare = if (displaySummary.totalDurationMs > 0L) artist.totalDurationMs.toDouble() / displaySummary.totalDurationMs * 100.0 else 0.0
+                        Text("${artist.uniqueSongs} songs · ${String.format(java.util.Locale.getDefault(), "%.1f%%", artistShare)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (usePlayCount) "${artist.playCount} plays" else formatListeningDurationCompact(artist.totalDurationMs), style = MaterialTheme.typography.labelLarge)
                 }
             }
             DistributionSectionTitle("Top albums")
-            summary.topAlbums.take(10).forEachIndexed { index, album ->
+            displaySummary.topAlbums.take(10).forEachIndexed { index, album ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow).clickable {
@@ -845,17 +906,19 @@ fun DistributionScreen(
                         Text(album.album, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         val totalTracks = album.albumId?.let { state.albumTrackCounts[it.toString()] } ?: album.uniqueSongs
                         val completion = if (totalTracks > 0) album.uniqueSongs.toFloat() / totalTracks.toFloat() else 0f
-                        Text("${album.uniqueSongs}/$totalTracks tracks · ${(completion * 100f).toInt()}% complete", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val albumShare = if (displaySummary.totalDurationMs > 0L) album.totalDurationMs.toDouble() / displaySummary.totalDurationMs * 100.0 else 0.0
+                        Text("${album.uniqueSongs}/$totalTracks tracks · ${(completion * 100f).toInt()}% complete · ${String.format(java.util.Locale.getDefault(), "%.1f%%", albumShare)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (usePlayCount) "${album.playCount} plays" else formatListeningDurationCompact(album.totalDurationMs), style = MaterialTheme.typography.labelLarge)
                 }
             }
             DistributionSectionTitle("Top genres")
-            summary.topGenres.take(10).forEachIndexed { index, genre ->
+            displaySummary.topGenres.take(10).forEachIndexed { index, genre ->
+                val genreShare = if (displaySummary.totalDurationMs > 0L) genre.totalDurationMs.toDouble() / displaySummary.totalDurationMs * 100.0 else 0.0
                 RankingRow(
                     rank = index + 1,
                     title = genre.genre,
-                    subtitle = "${genre.uniqueArtists} artists",
+                    subtitle = "${genre.uniqueArtists} artists · ${String.format(java.util.Locale.getDefault(), "%.1f%%", genreShare)}",
                     value = if (usePlayCount) "${genre.playCount} plays" else formatListeningDurationCompact(genre.totalDurationMs)
                 )
             }
@@ -955,20 +1018,20 @@ private fun DistributionMixSection(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DistributionSectionTitle(title)
-            entries.take(8).forEach { (name, duration) ->
+            entries.take(50).forEachIndexed { index, (name, duration) ->
                 val share = if (totalDurationMs > 0L) {
-                    (duration.toDouble() / totalDurationMs.toDouble() * 100.0).toInt().coerceIn(0, 100)
-                } else 0
+                    (duration.toDouble() / totalDurationMs.toDouble() * 100.0).coerceIn(0.0, 100.0)
+                } else 0.0
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            name,
+                            "${index + 1}. $name",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1
                         )
                         Text(
-                            "$share%",
+                            String.format(java.util.Locale.getDefault(), "%.1f%%", share),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -978,7 +1041,7 @@ private fun DistributionMixSection(
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Box(
-                            Modifier.fillMaxWidth(share / 100f).height(8.dp)
+                            Modifier.fillMaxWidth((share / 100.0).toFloat()).height(8.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(MaterialTheme.colorScheme.primary)
                         )
@@ -1002,6 +1065,7 @@ private fun DistributionComparisonSection(
     comparison: com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.PlaybackStatsSummary,
     subtitle: String = "Same date range · compare listening",
     albumTrackComparisons: List<DistributionViewModel.AlbumTrackComparison> = emptyList(),
+    combinedTotalDurationMs: Long? = null,
     onClear: () -> Unit
 ) {
     Card(
@@ -1132,6 +1196,38 @@ private fun DistributionComparisonSection(
                 firstText = "${primary.longestStreakDays} days",
                 secondText = "${comparison.longestStreakDays} days"
             )
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f))
+            DistributionSectionTitle("Listening DNA · A vs B")
+            DistributionComparisonMetric("Unique artists", primary.uniqueArtists.toLong(), comparison.uniqueArtists.toLong(), primary.uniqueArtists.toString(), comparison.uniqueArtists.toString())
+            DistributionComparisonMetric("Unique albums", primary.uniqueAlbums.toLong(), comparison.uniqueAlbums.toLong(), primary.uniqueAlbums.toString(), comparison.uniqueAlbums.toString())
+            DistributionComparisonMetric("Unique genres", primary.uniqueGenres.toLong(), comparison.uniqueGenres.toLong(), primary.uniqueGenres.toString(), comparison.uniqueGenres.toString())
+            DistributionComparisonMetric(
+                "Average plays per track",
+                (primary.averagePlaysPerSong * 100).toLong(),
+                (comparison.averagePlaysPerSong * 100).toLong(),
+                String.format(java.util.Locale.getDefault(), "%.2f", primary.averagePlaysPerSong),
+                String.format(java.util.Locale.getDefault(), "%.2f", comparison.averagePlaysPerSong)
+            )
+            DistributionSectionTitle("Listening personality · A vs B")
+            val firstLead = primary.topArtists.firstOrNull()
+            val secondLead = comparison.topArtists.firstOrNull()
+            val combinedTotalDuration = (combinedTotalDurationMs ?: (primary.totalDurationMs + comparison.totalDurationMs)).coerceAtLeast(1L)
+            val firstLeadShare = if (firstLead != null) firstLead.totalDurationMs.toDouble() / combinedTotalDuration * 100.0 else 0.0
+            val secondLeadShare = if (secondLead != null) secondLead.totalDurationMs.toDouble() / combinedTotalDuration * 100.0 else 0.0
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)).padding(10.dp)) {
+                    Text("A · Artist loyalty", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(firstLead?.artist ?: "No leading artist", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    Text(String.format(java.util.Locale.getDefault(), "%.1f%% of combined listening", firstLeadShare), style = MaterialTheme.typography.labelSmall)
+                    Text("${primary.newSongsDiscovered} new songs · ${primary.newArtistsDiscovered} new artists", style = MaterialTheme.typography.labelSmall)
+                }
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)).padding(10.dp)) {
+                    Text("B · Artist loyalty", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+                    Text(secondLead?.artist ?: "No leading artist", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    Text(String.format(java.util.Locale.getDefault(), "%.1f%% of combined listening", secondLeadShare), style = MaterialTheme.typography.labelSmall)
+                    Text("${comparison.newSongsDiscovered} new songs · ${comparison.newArtistsDiscovered} new artists", style = MaterialTheme.typography.labelSmall)
+                }
+            }
             DistributionComparisonMetric(
                 label = "Average listening per active day",
                 firstValue = if (primary.activeDays > 0) primary.totalDurationMs / primary.activeDays else 0L,
@@ -1142,40 +1238,31 @@ private fun DistributionComparisonSection(
             if (albumTrackComparisons.isNotEmpty()) {
                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f))
                 DistributionSectionTitle("Track-by-track")
-                val firstTrackCount = albumTrackComparisons.count { it.inFirstAlbum }
-                val secondTrackCount = albumTrackComparisons.count { it.inSecondAlbum }
-                val firstPlayedCount = albumTrackComparisons.count { it.inFirstAlbum && it.firstPlayCount > 0 }
-                val secondPlayedCount = albumTrackComparisons.count { it.inSecondAlbum && it.secondPlayCount > 0 }
+                val combinedDuration = (combinedTotalDurationMs ?: (primary.totalDurationMs + comparison.totalDurationMs)).coerceAtLeast(1L)
                 Text(
-                    "Every track · A: $firstPlayedCount/$firstTrackCount played · B: $secondPlayedCount/$secondTrackCount played. Unplayed tracks count as 0.",
+                    "${albumTrackComparisons.size} unique tracks across both albums · ranked by listening time. Each track belongs to its actual album only.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                albumTrackComparisons.forEach { track ->
+                albumTrackComparisons.forEachIndexed { index, track ->
+                    val share = track.durationMs.toDouble() / combinedDuration.toDouble() * 100.0
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)).padding(9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SmartImage(
-                            model = track.albumArtUri,
-                            contentDescription = track.title,
-                            modifier = Modifier.size(38.dp),
-                            shape = RoundedCornerShape(7.dp),
-                            targetSize = SmartImageCompactListTargetSize
-                        )
-                        Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("${index + 1}", color = if (track.isFirstAlbum) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+                        SmartImage(model = track.albumArtUri, contentDescription = track.title, modifier = Modifier.size(38.dp), shape = RoundedCornerShape(7.dp), targetSize = SmartImageCompactListTargetSize)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(track.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(track.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(track.albumTitle, style = MaterialTheme.typography.labelSmall, color = if (track.isFirstAlbum) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary, maxLines = 1)
                         }
-                        Column(Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
-                            Text(formatListeningDurationCompact(track.firstDurationMs), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            Text("${track.firstPlayCount} plays · A", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                        Column(Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
-                            Text(formatListeningDurationCompact(track.secondDurationMs), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            Text("${track.secondPlayCount} plays · B", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(formatListeningDurationCompact(track.durationMs), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(String.format(java.util.Locale.getDefault(), "%.1f%%", share), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${track.playCount} plays", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1347,5 +1434,23 @@ private fun RankingRow(
             }
             Text(value, style = MaterialTheme.typography.labelMedium)
         }
+    }
+}
+
+private suspend fun loadArtworkAccentColor(
+    context: Context,
+    imageUrl: String?,
+    fallback: androidx.compose.ui.graphics.Color
+): androidx.compose.ui.graphics.Color = withContext(Dispatchers.IO) {
+    if (imageUrl.isNullOrBlank()) return@withContext fallback
+    try {
+        val request = ImageRequest.Builder(context).data(imageUrl).allowHardware(false).build()
+        val drawable = context.imageLoader.execute(request).drawable
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap ?: return@withContext fallback
+        val palette = Palette.from(bitmap).generate()
+        val accent = palette.getVibrantColor(palette.getDominantColor(fallback.toArgb()))
+        androidx.compose.ui.graphics.Color(accent)
+    } catch (_: Exception) {
+        fallback
     }
 }

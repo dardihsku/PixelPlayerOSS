@@ -118,6 +118,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -408,6 +409,18 @@ fun StatsScreen(
                 .background(MaterialTheme.colorScheme.surface)
                 .nestedScroll(nestedScrollConnection)
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(currentTopBarHeightDp + contentHeaderHeight + contentHeaderSpacing + 112.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to MaterialTheme.colorScheme.primaryContainer,
+                            0.48f to MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            1f to MaterialTheme.colorScheme.surface
+                        )
+                    )
+            )
             if (selectedStatsTab != "distribution" && uiState.isLoading && summary == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContainedLoadingIndicator()
