@@ -231,7 +231,8 @@ class SpotifyTelegramDownloadWorkerTest {
         assertThat(returnedResult).isEqualTo(SpotifyRetryResult.ACCEPTED_FOR_SCHEDULING)
         assertThat(state.reservationsSnapshot()).isEmpty()
         assertThat(afterFailure.status).isEqualTo(SpotifyDownloadStatus.FAILED)
-        assertThat(afterFailure.error).isNotBlank()
+        assertThat(afterFailure.error).isNotNull()
+        assertThat(afterFailure.error.orEmpty()).isNotEmpty()
     }
 
     @Test
@@ -336,5 +337,4 @@ class SpotifyTelegramDownloadWorkerTest {
         workInfos: List<SpotifyWorkSnapshot>,
         reservations: Set<SpotifyWorkReservation> = emptySet()
     ) = planSpotifyWorkRecovery(requests, workInfos, reservations)
-}
 }
