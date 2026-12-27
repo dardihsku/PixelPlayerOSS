@@ -151,7 +151,8 @@ fun InsightsScreen(
                     summary.monthlyProfiles.takeLast(4).forEach { profile ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(11.dp),
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { profile.topArtist?.let(::openLibraryArtist) }.padding(11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -193,7 +194,8 @@ fun InsightsScreen(
                 summary.mostReplayedSongInDay?.let { record ->
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.tertiaryContainer).padding(12.dp),
+                            .background(MaterialTheme.colorScheme.tertiaryContainer)
+                            .clickable { playLibrarySong(record.songId) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -377,7 +379,11 @@ fun InsightsScreen(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(connection.type, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text("${connection.left}  +  ${connection.right}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(connection.left, modifier = Modifier.clickable(enabled = connection.type == "Artists") { openLibraryArtist(connection.left) }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text("+", style = MaterialTheme.typography.bodyMedium)
+                                Text(connection.right, modifier = Modifier.clickable(enabled = connection.type == "Artists") { openLibraryArtist(connection.right) }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         Text("${connection.sharedDays} days", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
