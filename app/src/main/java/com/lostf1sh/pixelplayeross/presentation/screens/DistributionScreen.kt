@@ -89,11 +89,13 @@ fun DistributionScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val albumAAccent by produceState(MaterialTheme.colorScheme.primary, state.selectedItem?.imageUrl) {
-        value = loadArtworkAccentColor(context, state.selectedItem?.imageUrl, MaterialTheme.colorScheme.primary)
+    val primaryAccentFallback = MaterialTheme.colorScheme.primary
+    val tertiaryAccentFallback = MaterialTheme.colorScheme.tertiary
+    val albumAAccent by produceState(primaryAccentFallback, state.selectedItem?.imageUrl) {
+        value = loadArtworkAccentColor(context, state.selectedItem?.imageUrl, primaryAccentFallback)
     }
-    val albumBAccent by produceState(MaterialTheme.colorScheme.tertiary, state.comparisonItem?.imageUrl) {
-        value = loadArtworkAccentColor(context, state.comparisonItem?.imageUrl, MaterialTheme.colorScheme.tertiary)
+    val albumBAccent by produceState(tertiaryAccentFallback, state.comparisonItem?.imageUrl) {
+        value = loadArtworkAccentColor(context, state.comparisonItem?.imageUrl, tertiaryAccentFallback)
     }
     val summary = state.summary
     val breakdown = state.breakdown
