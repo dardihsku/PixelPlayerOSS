@@ -2723,3 +2723,5 @@ private fun VarietyMetricPill(
 }
 
 // endregion
+
+// Build verification trigger: Insights layout and comparison UI.
