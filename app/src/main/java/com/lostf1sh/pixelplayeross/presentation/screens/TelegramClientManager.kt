@@ -497,7 +497,7 @@ object TelegramClientManager {
             mimeType.equals("binary/octet-stream", ignoreCase = true)
         val oggMime = mimeType.equals("application/ogg", ignoreCase = true) &&
             extension in setOf("ogg", "opus")
-        return (genericMime || oggMime) && extension in TELEGRAM_AUDIO_EXTENSIONS
+        return (genericMime || oggMime) && extension in TELEGRAM_AUDIO_DOCUMENT_EXTENSIONS
     }
 
     suspend fun resolveBot(username: String): TelegramBotIdentity = suspendCancellableCoroutine { continuation ->
@@ -528,7 +528,7 @@ object TelegramClientManager {
             }
             activeClient.send(TdApi.GetUser(privateChat.userId)) userCallback@{ userResult ->
                 val user = userResult as? TdApi.User
-                if (userResult is TdApi.Error || user?.isBot != true) {
+                if (userResult is TdApi.Error || user?.type !is TdApi.UserTypeBot) {
                     if (continuation.isActive) {
                         continuation.resumeWithException(IllegalStateException("The configured Telegram account is not a bot."))
                     }
@@ -623,7 +623,7 @@ object TelegramClientManager {
             }
             if (latest != null && !latest.isSending) return@coroutineScope latest
 
-            val confirmed = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            val confirmed = kotlinx.coroutines.withTimeoutOrNull<TelegramMessage>(60_000L) {
                 while (true) {
                     val update = updates.receive()
                     if (update.oldMessageId == messageId) {

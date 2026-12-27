@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.Parcel
 import android.provider.MediaStore
 import android.util.Base64
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.ContextCompat

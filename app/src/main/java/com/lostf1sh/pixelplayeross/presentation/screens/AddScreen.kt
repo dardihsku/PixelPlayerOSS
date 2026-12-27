@@ -108,10 +108,26 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues(), reserveMiniPlayerS
                                         color = MaterialTheme.colorScheme.error
                                     )
                                     if (request.type != SpotifyLinkType.UNSUPPORTED) {
-                                        TextButton(onClick = { SpotifyDownloadCoordinator.retry(context, request.id) }) {
+                                        TextButton(onClick = {
+                                            if (SpotifyDownloadCoordinator.requestRetry(context, request.id) ==
+                                                SpotifyRetryResult.REJECTED
+                                            ) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Retry could not be accepted. Check the download status and try again.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }) {
                                             Text("Retry")
                                         }
                                     }
+                                } else if (request.error.isNotBlank()) {
+                                    Text(
+                                        request.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 if (request.status == SpotifyDownloadStatus.DOWNLOADING) {
                                     val activeTrack = request.tracks.firstOrNull { !it.completed }
