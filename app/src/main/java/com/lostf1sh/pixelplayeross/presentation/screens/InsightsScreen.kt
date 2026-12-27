@@ -42,6 +42,9 @@ import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImageCompactListTargetSize
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
+import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
+import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
 import java.time.Instant
@@ -56,9 +59,29 @@ import java.util.Locale
 fun InsightsScreen(
     navController: NavController,
     selectedRange: StatsTimeRange,
-    viewModel: DistributionViewModel = hiltViewModel()
+    viewModel: DistributionViewModel = hiltViewModel(),
+    playerViewModel: PlayerViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val librarySongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
+    val libraryAlbums by playerViewModel.albumsFlow.collectAsStateWithLifecycle()
+    val libraryArtists by playerViewModel.artistsFlow.collectAsStateWithLifecycle()
+
+    fun playLibrarySong(songId: String) {
+        librarySongs.firstOrNull { it.id == songId }?.let(playerViewModel::playSong)
+    }
+    fun openLibraryAlbum(title: String, artist: String? = null) {
+        val album = libraryAlbums.firstOrNull {
+            it.title.equals(title, ignoreCase = true) &&
+                (artist.isNullOrBlank() || it.artist.equals(artist, ignoreCase = true))
+        } ?: libraryAlbums.firstOrNull { it.title.equals(title, ignoreCase = true) }
+        album?.let { navController.navigateSafely(Screen.AlbumDetail.createRoute(it.id)) }
+    }
+    fun openLibraryArtist(name: String) {
+        libraryArtists.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let {
+            navController.navigateSafely(Screen.ArtistDetail.createRoute(it.id))
+        }
+    }
     LaunchedEffect(selectedRange) {
         if (state.selectedRange != selectedRange) viewModel.onRangeSelected(selectedRange)
     }
@@ -223,13 +246,14 @@ fun InsightsScreen(
                             artwork = album.albumArtUri,
                             title = album.album,
                             subtitle = "${album.artists.joinToString()} · ${album.uniqueSongs} tracks",
-                            stat = formatListeningDurationCompact(album.totalDurationMs)
+                            stat = formatListeningDurationCompact(album.totalDurationMs),
+                            onClick = { openLibraryAlbum(album.album, album.artists.firstOrNull()) }
                         )
                     }
                     if (artistsForDay.isNotEmpty()) {
                         Text("Artists that soundtracked this day", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         artistsForDay.take(6).forEach { artist ->
-                            ArtworkStatRow(artist.albumArtUri, artist.artist, "Artist", formatListeningDurationCompact(artist.totalDurationMs), circular = true)
+                            ArtworkStatRow(artist.albumArtUri, artist.artist, "Artist", formatListeningDurationCompact(artist.totalDurationMs), circular = true, onClick = { openLibraryArtist(artist.artist) })
                         }
                     }
                 }
@@ -255,7 +279,7 @@ fun InsightsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         wallAlbums.forEach { album ->
-                            Column(Modifier.width(62.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(Modifier.width(62.dp).clip(RoundedCornerShape(11.dp)).clickable { openLibraryAlbum(album.album, album.artists.firstOrNull()) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 SmartImage(
                                     model = album.albumArtUri,
                                     contentDescription = album.album,
@@ -300,10 +324,10 @@ fun InsightsScreen(
                     val songsForDay = summary.discoveries.filter { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == discoveryDate }
                     val albumsForDay = summary.albumDiscoveries.filter { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == discoveryDate }
                     albumsForDay.forEach { album ->
-                        ArtworkStatRow(album.albumArtUri, album.album, "${album.qualifyingSongs} tracks individually reached 1:30", "ALBUM")
+                        ArtworkStatRow(album.albumArtUri, album.album, "${album.qualifyingSongs} tracks individually reached 1:30", "ALBUM", onClick = { openLibraryAlbum(album.album, album.artist) })
                     }
                     songsForDay.forEach { song ->
-                        ArtworkStatRow(song.albumArtUri, song.title, song.artist, "SONG")
+                        ArtworkStatRow(song.albumArtUri, song.title, song.artist, "SONG", onClick = { playLibrarySong(song.songId) })
                     }
                     if (songsForDay.isEmpty() && albumsForDay.isEmpty()) {
                         Text("No discoveries on this date.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -321,7 +345,8 @@ fun InsightsScreen(
                 summary.albumJourneys.take(8).forEach { album ->
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(11.dp),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { openLibraryAlbum(album.album) }.padding(11.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -410,11 +435,13 @@ private fun ArtworkStatRow(
     title: String,
     subtitle: String,
     stat: String,
-    circular: Boolean = false
+    circular: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(enabled = onClick != null) { onClick?.invoke() }.padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
