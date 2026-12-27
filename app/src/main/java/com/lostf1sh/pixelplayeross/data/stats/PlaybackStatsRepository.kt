@@ -189,6 +189,11 @@ class PlaybackStatsRepository @Inject constructor(
     )
 
     data class AlbumDiscoveryEntry(val timestamp: Long, val albumKey: String, val album: String, val albumArtUri: String?, val artist: String, val qualifyingSongs: Int)
+    data class DailyAlbumRecord(val date: LocalDate, val albumKey: String, val album: String, val albumArtUri: String?, val artists: List<String>, val uniqueSongs: Int, val totalDurationMs: Long)
+    data class DailyArtistRecord(val date: LocalDate, val artist: String, val albumArtUri: String?, val totalDurationMs: Long)
+    data class AlbumJourney(val albumKey: String, val album: String, val albumArtUri: String?, val totalDurationMs: Long, val uniqueSongs: Int, val activeDays: Int, val firstListenTimestamp: Long, val lastListenTimestamp: Long)
+    data class MusicConnection(val left: String, val right: String, val type: String, val sharedDays: Int)
+    data class MonthlyListeningProfile(val yearMonth: YearMonth, val topArtist: String?, val topGenre: String?, val totalDurationMs: Long, val uniqueSongs: Int, val uniqueGenres: Int)
 
     data class PlaybackStatsSummary(
         val range: StatsTimeRange,
@@ -226,7 +231,12 @@ class PlaybackStatsRepository @Inject constructor(
         val mostConsistentAlbum: AlbumPlaybackSummary? = null,
         val mostPersistentArtist: ArtistPlaybackSummary? = null,
         val discoveries: List<DiscoveryEntry> = emptyList(),
-        val albumDiscoveries: List<AlbumDiscoveryEntry> = emptyList()
+        val albumDiscoveries: List<AlbumDiscoveryEntry> = emptyList(),
+        val dailyAlbums: List<DailyAlbumRecord> = emptyList(),
+        val dailyArtists: List<DailyArtistRecord> = emptyList(),
+        val albumJourneys: List<AlbumJourney> = emptyList(),
+        val musicConnections: List<MusicConnection> = emptyList(),
+        val monthlyProfiles: List<MonthlyListeningProfile> = emptyList()
     ) {
         /** True when anything was listened to in [range]; an all-zero summary means no history yet. */
         fun hasListeningActivity(): Boolean =
@@ -645,7 +655,16 @@ class PlaybackStatsRepository @Inject constructor(
                 .sortedByDescending { it.timestamp },
             albumDiscoveries = buildQualifiedAlbumDiscoveries(allEvents, songMap, zoneId)
                 .filter { (startBound == null || it.timestamp >= startBound) && it.timestamp < endBound }
-                .sortedByDescending { it.timestamp }
+                .sortedByDescending { it.timestamp },
+            dailyAlbums = buildDailyAlbumRecords(segmentsBySong, songMap, zoneId)
+                .filter { (startBound == null || it.date.atStartOfDay(zoneId).toInstant().toEpochMilli() < endBound) && it.date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() > (startBound ?: Long.MIN_VALUE) }
+                .sortedByDescending { it.date },
+            dailyArtists = buildDailyArtistRecords(segmentsBySong, songMap, zoneId)
+                .filter { (startBound == null || it.date.atStartOfDay(zoneId).toInstant().toEpochMilli() < endBound) && it.date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() > (startBound ?: Long.MIN_VALUE) }
+                .sortedByDescending { it.date },
+            albumJourneys = buildAlbumJourneys(segmentsBySong, songMap, allEvents, zoneId),
+            musicConnections = buildMusicConnections(segmentsBySong, songMap, zoneId),
+            monthlyProfiles = buildMonthlyProfiles(segmentsBySong, songMap, zoneId)
         )
     }
 
@@ -1263,6 +1282,82 @@ class PlaybackStatsRepository @Inject constructor(
             val song = songMap[unique.first().third.songId] ?: return@mapNotNull null
             AlbumDiscoveryEntry(unique.maxOf { it.third.timestamp }, key.second, song.album, song.albumArtUriString, song.displayArtist, unique.size)
         }
+    }
+
+    private fun buildDailyAlbumRecords(segmentsBySong: Map<String, List<PlaybackSegment>>, songMap: Map<String, Song>, zoneId: ZoneId): List<DailyAlbumRecord> {
+        data class Part(val date: LocalDate, val key: String, val songId: String, val song: Song, val duration: Long)
+        val parts = segmentsBySong.flatMap { (songId, segments) ->
+            val song = songMap[songId] ?: return@flatMap emptyList()
+            val key = if (song.albumId > 0L) "id:${song.albumId}" else "name:${song.album.trim().lowercase(Locale.ROOT)}"
+            segments.flatMap { segment -> sliceSpanByDay(PlaybackSpan(segment.startMillis, segment.endMillis), zoneId).map { Part(it.date, key, songId, song, it.durationMs) } }
+        }
+        return parts.groupBy { it.date to it.key }.map { (key, entries) ->
+            val song = entries.first().song
+            DailyAlbumRecord(key.first, key.second, song.album, song.albumArtUriString, entries.map { it.song.displayArtist }.filter { it.isNotBlank() }.distinct(), entries.map { it.songId }.distinct().size, entries.sumOf { it.duration })
+        }
+    }
+
+    private fun buildDailyArtistRecords(segmentsBySong: Map<String, List<PlaybackSegment>>, songMap: Map<String, Song>, zoneId: ZoneId): List<DailyArtistRecord> {
+        data class Part(val date: LocalDate, val artist: String, val art: String?, val duration: Long)
+        val parts = segmentsBySong.flatMap { (songId, segments) ->
+            val song = songMap[songId] ?: return@flatMap emptyList()
+            segments.flatMap { segment -> sliceSpanByDay(PlaybackSpan(segment.startMillis, segment.endMillis), zoneId).map { Part(it.date, song.displayArtist, song.albumArtUriString, it.durationMs) } }
+        }
+        return parts.groupBy { it.date to it.artist }.map { (key, entries) ->
+            DailyArtistRecord(key.first, key.second, entries.firstOrNull()?.art, entries.sumOf { it.duration })
+        }
+    }
+
+    private fun buildAlbumJourneys(segmentsBySong: Map<String, List<PlaybackSegment>>, songMap: Map<String, Song>, events: List<PlaybackEvent>, zoneId: ZoneId): List<AlbumJourney> {
+        val albums = segmentsBySong.keys.mapNotNull { id -> songMap[id]?.let { id to it } }.groupBy { (_, song) ->
+            if (song.albumId > 0L) "id:${song.albumId}" else "name:${song.album.trim().lowercase(Locale.ROOT)}"
+        }
+        return albums.map { (key, entries) ->
+            val ids = entries.map { it.first }.toSet()
+            val song = entries.first().second
+            val segments = entries.flatMap { segmentsBySong[it.first].orEmpty() }
+            val albumEvents = events.filter { it.songId in ids }
+            val activeDays = segments.flatMap { sliceSpanByDay(PlaybackSpan(it.startMillis, it.endMillis), zoneId) }.map { it.date }.distinct().size
+            AlbumJourney(key, song.album, song.albumArtUriString, segments.sumOf { it.durationMs }, ids.size, activeDays, albumEvents.minOfOrNull { it.timestamp } ?: 0L, albumEvents.maxOfOrNull { it.timestamp } ?: 0L)
+        }.sortedByDescending { it.totalDurationMs }.take(12)
+    }
+
+    private fun buildMusicConnections(segmentsBySong: Map<String, List<PlaybackSegment>>, songMap: Map<String, Song>, zoneId: ZoneId): List<MusicConnection> {
+        val artists = mutableMapOf<LocalDate, MutableSet<String>>()
+        val genres = mutableMapOf<LocalDate, MutableSet<String>>()
+        segmentsBySong.forEach { (id, segments) ->
+            val song = songMap[id] ?: return@forEach
+            segments.forEach { segment ->
+                sliceSpanByDay(PlaybackSpan(segment.startMillis, segment.endMillis), zoneId).forEach { slice ->
+                    artists.getOrPut(slice.date) { linkedSetOf() }.addAll(statsArtistNames(song).filter { it != UNKNOWN_ARTIST })
+                    genres.getOrPut(slice.date) { linkedSetOf() }.addAll(GenreParser.split(song.genre).filter { it != UNKNOWN_GENRE })
+                }
+            }
+        }
+        fun pairs(source: Map<LocalDate, Set<String>>, type: String): List<MusicConnection> = source.values.flatMap { values ->
+            val sorted = values.sorted()
+            sorted.flatMapIndexed { index, left -> sorted.drop(index + 1).map { left to it } }
+        }.groupingBy { it }.eachCount().map { (pair, days) -> MusicConnection(pair.first, pair.second, type, days) }
+        return (pairs(artists, "Artists") + pairs(genres, "Genres")).sortedByDescending { it.sharedDays }.take(12)
+    }
+
+    private fun buildMonthlyProfiles(segmentsBySong: Map<String, List<PlaybackSegment>>, songMap: Map<String, Song>, zoneId: ZoneId): List<MonthlyListeningProfile> {
+        data class Part(val id: String, val song: Song, val duration: Long)
+        val months = mutableMapOf<YearMonth, MutableList<Part>>()
+        segmentsBySong.forEach { (id, segments) ->
+            val song = songMap[id] ?: return@forEach
+            segments.forEach { segment ->
+                sliceSpanByDay(PlaybackSpan(segment.startMillis, segment.endMillis), zoneId).forEach { slice ->
+                    months.getOrPut(YearMonth.from(slice.date)) { mutableListOf() }.add(Part(id, song, slice.durationMs))
+                }
+            }
+        }
+        return months.map { (month, parts) ->
+            val topArtist = parts.groupBy { it.song.displayArtist }.maxByOrNull { it.value.sumOf(Part::duration) }?.key
+            val topGenre = parts.flatMap { part -> GenreParser.split(part.song.genre).map { it to part.duration } }
+                .groupBy { it.first }.maxByOrNull { it.value.sumOf { pair -> pair.second } }?.key
+            MonthlyListeningProfile(month, topArtist, topGenre, parts.sumOf { it.duration }, parts.map { it.id }.distinct().size, parts.flatMap { GenreParser.split(it.song.genre) }.distinctBy { GenreParser.key(it) }.size)
+        }.sortedBy { it.yearMonth }
     }
 
     private fun mergeSongEvents(events: List<PlaybackEvent>): List<PlaybackSegment> {
