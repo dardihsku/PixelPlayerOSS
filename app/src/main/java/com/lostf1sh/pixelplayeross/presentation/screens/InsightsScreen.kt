@@ -1,38 +1,52 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository
 import com.lostf1sh.pixelplayeross.data.stats.StatsTimeRange
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImageCompactListTargetSize
-import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
-import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.DistributionViewModel
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import com.lostf1sh.pixelplayeross.utils.formatListeningDurationCompact
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -48,243 +62,267 @@ fun InsightsScreen(
         if (state.selectedRange != selectedRange) viewModel.onRangeSelected(selectedRange)
     }
     val summary = state.summary
+    var diaryMonth by remember(summary) {
+        mutableStateOf(YearMonth.from(summary?.dailyAlbums?.firstOrNull()?.date ?: LocalDate.now()))
+    }
+    var diaryDate by remember(summary) {
+        mutableStateOf(summary?.dailyAlbums?.firstOrNull()?.date ?: LocalDate.now())
+    }
+    var discoveryMonth by remember(summary) {
+        mutableStateOf(YearMonth.from(summary?.discoveries?.firstOrNull()?.let {
+            Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+        } ?: LocalDate.now()))
+    }
+    var discoveryDate by remember(summary) { mutableStateOf<LocalDate?>(null) }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Text(
-            "Your listening, understood",
-            style = MaterialTheme.typography.headlineSmall,
-            fontFamily = RoundedSans,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            "Insights are calculated from the playback history stored on this device.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                "Your music, in perspective",
+                style = MaterialTheme.typography.headlineMedium,
+                fontFamily = RoundedSans,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "A living portrait of what you listen to, what you discover, and how your taste changes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         if (state.isLoading && summary == null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Text("Loading your listening insights…", Modifier.padding(16.dp))
-            }
+            InsightMessage("Putting your listening story together…")
         } else if (summary == null || !summary.hasListeningActivity()) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Text("There isn't enough listening history for this period yet.", Modifier.padding(16.dp))
-            }
+            InsightMessage("Your music story will start appearing as listening history builds up.")
         } else {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("Your listening identity", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InsightNumber("ARTISTS", summary.uniqueArtists.toString(), Modifier.weight(1f))
-                        InsightNumber("ALBUMS", summary.uniqueAlbums.toString(), Modifier.weight(1f))
-                        InsightNumber("GENRES", summary.uniqueGenres.toString(), Modifier.weight(1f))
-                    }
-                    Text(
-                        "You played an average of ${String.format(Locale.getDefault(), "%.2f", summary.averagePlaysPerSong)} times per unique track.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "You listened on ${summary.activeDays} days and discovered ${summary.newSongsDiscovered} songs and ${summary.newArtistsDiscovered} artists for the first time in this period.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    val leadingArtist = summary.topArtists.firstOrNull()
-                    if (leadingArtist != null && summary.totalDurationMs > 0L) {
-                        val share = leadingArtist.totalDurationMs.toDouble() / summary.totalDurationMs.toDouble() * 100.0
-                        Text(
-                            "Artist loyalty · ${leadingArtist.artist} accounts for ${String.format(Locale.getDefault(), "%.1f%%", share)} of your listening time.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+            // Listening identity and its evolution.
+            InsightPanel(
+                title = "Your listening identity",
+                subtitle = "The shape of your taste during this period."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InsightNumber("ARTISTS", summary.uniqueArtists.toString(), Modifier.weight(1f))
+                    InsightNumber("ALBUMS", summary.uniqueAlbums.toString(), Modifier.weight(1f))
+                    InsightNumber("GENRES", summary.uniqueGenres.toString(), Modifier.weight(1f))
                 }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Personal records", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    Text("Longest listening streak · ${summary.longestStreakDays} days", style = MaterialTheme.typography.bodyMedium)
-                    Text("Longest session · ${formatListeningDurationCompact(summary.longestSessionDurationMs)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Average session · ${formatListeningDurationCompact(summary.averageSessionDurationMs)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Total sessions · ${summary.totalSessions}", style = MaterialTheme.typography.bodyMedium)
-                    if (summary.peakDayLabel != null && summary.peakDayDurationMs > 0L) {
-                        Text("Favourite weekday · ${summary.peakDayLabel} · ${formatListeningDurationCompact(summary.peakDayDurationMs)}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    summary.mostReplayedSongInDay?.let { record ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SmartImage(
-                                model = record.albumArtUri,
-                                contentDescription = record.title,
-                                modifier = Modifier.size(48.dp),
-                                shape = RoundedCornerShape(9.dp),
-                                targetSize = SmartImageCompactListTargetSize
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Most replayed in one day", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(record.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Text("${record.date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))} · ${record.playCount} plays", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                    summary.mostDiverseMonth?.let { month ->
-                        Text(
-                            "Most diverse month · ${month.yearMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${month.yearMonth.year} · ${month.uniqueGenres} distinct genres.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    summary.mostPersistentArtist?.let { artist ->
-                        Text(
-                            "Artist with the widest month-to-month footprint · ${artist.artist} appeared in ${artist.activeMonths} distinct months.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    summary.mostConsistentAlbum?.let { album ->
-                        Text(
-                            "Most consistently played album · ${album.album} appeared on ${album.activeDays} listening days.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                val leadingArtist = summary.topArtists.firstOrNull()
+                if (leadingArtist != null && summary.totalDurationMs > 0L) {
+                    val share = leadingArtist.totalDurationMs.toDouble() / summary.totalDurationMs * 100.0
+                    Text(
+                        "${String.format(Locale.getDefault(), "%.1f", share)}% of your listening belonged to ${leadingArtist.artist}.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("Your music diary", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    Text("The top track recorded for each active day in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    summary.dailyHighlights.take(14).forEach { day ->
+                Text(
+                    "You listened on ${summary.activeDays} days and averaged ${String.format(Locale.getDefault(), "%.1f", summary.averagePlaysPerSong)} plays per track.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (summary.monthlyProfiles.isNotEmpty()) {
+                    Text("How your taste moved", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    summary.monthlyProfiles.takeLast(4).forEach { profile ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)).padding(9.dp),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            SmartImage(
-                                model = day.albumArtUri,
-                                contentDescription = day.title,
-                                modifier = Modifier.size(42.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                targetSize = SmartImageCompactListTargetSize
-                            )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(day.date.format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(day.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(day.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(
+                                    "${profile.yearMonth.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${profile.yearMonth.year}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    listOfNotNull(profile.topArtist, profile.topGenre).joinToString(" · ").ifBlank { "A varied listening month" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text("${profile.uniqueSongs} tracks · ${profile.uniqueGenres} genres", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("${day.playCount} plays", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                Text(formatListeningDurationCompact(day.totalDurationMs), style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                    if (summary.dailyHighlights.isEmpty()) {
-                        Text("No daily highlights are available for this period.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Discovery timeline", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    Text("Tracks whose first recorded play falls inside this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    summary.discoveries.take(10).forEach { discovery ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            SmartImage(model = discovery.albumArtUri, contentDescription = discovery.title, modifier = Modifier.size(38.dp), shape = RoundedCornerShape(7.dp), targetSize = SmartImageCompactListTargetSize)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(discovery.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(discovery.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            }
-                            Text(java.time.Instant.ofEpochMilli(discovery.timestamp).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    if (summary.discoveries.isEmpty()) {
-                        Text("No first-time track discoveries were recorded in this period.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your top artists", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    summary.topArtists.take(5).forEachIndexed { index, artist ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            SmartImage(
-                                model = state.artistImages[artist.artist],
-                                contentDescription = artist.artist,
-                                modifier = Modifier.size(42.dp),
-                                shape = RoundedCornerShape(50),
-                                targetSize = SmartImageCompactListTargetSize
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(artist.artist, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text("${artist.uniqueSongs} tracks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(formatListeningDurationCompact(artist.totalDurationMs), style = MaterialTheme.typography.labelSmall)
+                            Text(formatListeningDurationCompact(profile.totalDurationMs), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Album deep dives", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    summary.topAlbums.take(5).forEach { album ->
-                        val totalTracks = album.albumId?.let { state.albumTrackCounts[it.toString()] } ?: album.uniqueSongs
-                        val completion = if (totalTracks > 0) album.uniqueSongs * 100 / totalTracks else 0
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SmartImage(
-                                model = album.albumArtUri,
-                                contentDescription = album.album,
-                                modifier = Modifier.size(48.dp),
-                                shape = RoundedCornerShape(9.dp),
-                                targetSize = SmartImageCompactListTargetSize
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(album.album, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text("${album.uniqueSongs}/$totalTracks tracks played · $completion% library coverage", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(formatListeningDurationCompact(album.totalDurationMs), style = MaterialTheme.typography.labelSmall)
+            // Milestones and unexpected listening records.
+            InsightPanel(
+                title = "Personal records",
+                subtitle = "Little milestones hidden in your listening history."
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InsightNumber("LONGEST STREAK", "${summary.longestStreakDays} days", Modifier.weight(1f))
+                    InsightNumber("SESSIONS", summary.totalSessions.toString(), Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InsightNumber("LONGEST SESSION", formatListeningDurationCompact(summary.longestSessionDurationMs), Modifier.weight(1f))
+                    InsightNumber("AVERAGE SESSION", formatListeningDurationCompact(summary.averageSessionDurationMs), Modifier.weight(1f))
+                }
+                summary.mostReplayedSongInDay?.let { record ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.tertiaryContainer).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SmartImage(model = record.albumArtUri, contentDescription = record.title, modifier = Modifier.size(58.dp), shape = RoundedCornerShape(12.dp), targetSize = SmartImageCompactListTargetSize)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Replay champion", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                            Text(record.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer, maxLines = 1)
+                            Text("${record.playCount} plays in one day", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+                    }
+                }
+                val milestone = when {
+                    summary.uniqueAlbums >= 100 -> "100 albums explored — a century of album journeys."
+                    summary.uniqueArtists >= 100 -> "100 artists explored — your listening map keeps growing."
+                    summary.uniqueSongs >= 1000 -> "1,000 tracks played — a huge collection of listening moments."
+                    summary.uniqueAlbums >= 25 -> "25 albums explored — you're building a wide album collection."
+                    else -> null
+                }
+                milestone?.let {
+                    Text(it, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                }
+                if (summary.peakDayLabel != null && summary.peakDayDurationMs > 0L) {
+                    Text("Your busiest weekday was ${summary.peakDayLabel}, with ${formatListeningDurationCompact(summary.peakDayDurationMs)} listened.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            // Diary: album and artist based, not song based.
+            InsightPanel(
+                title = "Music diary",
+                subtitle = "Your days in albums and artists. Artwork marks every day you listened."
+            ) {
+                val diaryArt = remember(summary) { summary.dailyAlbums.groupBy { it.date }.mapValues { (_, albums) -> albums.firstOrNull()?.albumArtUri } }
+                val diaryDays = remember(summary) { summary.dailyAlbums.map { it.date }.toSet() + summary.dailyArtists.map { it.date } }
+                InsightsCalendar(
+                    month = diaryMonth,
+                    activeDates = diaryDays,
+                    artworkByDate = diaryArt,
+                    selectedDate = diaryDate,
+                    onDateSelected = { diaryDate = it },
+                    onMonthChanged = { diaryMonth = it }
+                )
+                val albumsForDay = summary.dailyAlbums.filter { it.date == diaryDate }.sortedByDescending { it.totalDurationMs }
+                val artistsForDay = summary.dailyArtists.filter { it.date == diaryDate }.sortedByDescending { it.totalDurationMs }
+                Text(diaryDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault())), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (albumsForDay.isEmpty() && artistsForDay.isEmpty()) {
+                    Text("No listening recorded for this date.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    albumsForDay.forEach { album ->
+                        ArtworkStatRow(
+                            artwork = album.albumArtUri,
+                            title = album.album,
+                            subtitle = "${album.artists.joinToString()} · ${album.uniqueSongs} tracks",
+                            stat = formatListeningDurationCompact(album.totalDurationMs)
+                        )
+                    }
+                    if (artistsForDay.isNotEmpty()) {
+                        Text("Artists that soundtracked this day", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        artistsForDay.take(6).forEach { artist ->
+                            ArtworkStatRow(artist.albumArtUri, artist.artist, "Artist", formatListeningDurationCompact(artist.totalDurationMs), circular = true)
                         }
                     }
                 }
             }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Compare periods", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                    Text("Compare this period with the matching previous period using the same listening metrics.", style = MaterialTheme.typography.bodySmall)
-                    FilterChip(
-                        selected = state.periodComparisonEnabled,
-                        onClick = { viewModel.togglePeriodComparison(!state.periodComparisonEnabled) },
-                        enabled = selectedRange != StatsTimeRange.ALL,
-                        label = { Text(if (state.periodComparisonEnabled) "Hide previous period" else "Compare with previous period") }
-                    )
-                    state.periodComparisonSummary?.let { previous ->
-                        val currentIds = summary.songs.mapTo(HashSet()) { it.songId }
-                        val faded = previous.topSongs.firstOrNull { it.songId !in currentIds }
-                        if (faded != null) {
-                            Text("Faded from rotation · ${faded.title} by ${faded.artist} was played in the previous period but not this one.", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            Text("No previous-period favourite disappeared completely from this period.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("Previous period · ${formatListeningDurationCompact(previous.totalDurationMs)} listening · ${previous.totalPlayCount} plays.", style = MaterialTheme.typography.bodySmall)
+            // Discovery timeline: unique audio coverage, plus albums with three qualifying tracks.
+            InsightPanel(
+                title = "Discovery calendar",
+                subtitle = "A song is discovered after 90 seconds of distinct audio. Replaying the same section never adds extra coverage."
+            ) {
+                val songDiscoveryDates = summary.discoveries.mapNotNull {
+                    Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+                }
+                val albumDiscoveryDates = summary.albumDiscoveries.mapNotNull {
+                    Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+                }
+                val discoveryDates = (songDiscoveryDates + albumDiscoveryDates).toSet()
+                val discoveryArt = remember(summary) {
+                    val songs = summary.discoveries.associate { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() to it.albumArtUri }
+                    val albums = summary.albumDiscoveries.associate { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() to it.albumArtUri }
+                    songs + albums
+                }
+                InsightsCalendar(
+                    month = discoveryMonth,
+                    activeDates = discoveryDates,
+                    artworkByDate = discoveryArt,
+                    selectedDate = discoveryDate,
+                    onDateSelected = { discoveryDate = it },
+                    onMonthChanged = { discoveryMonth = it }
+                )
+                if (discoveryDate != null) {
+                    Text(discoveryDate!!.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault())), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    val songsForDay = summary.discoveries.filter { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == discoveryDate }
+                    val albumsForDay = summary.albumDiscoveries.filter { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == discoveryDate }
+                    albumsForDay.forEach { album ->
+                        ArtworkStatRow(album.albumArtUri, album.album, "${album.qualifyingSongs} tracks individually reached 1:30", "ALBUM")
                     }
-                    if (state.periodComparisonError) {
-                        Text("The previous period couldn't be loaded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    songsForDay.forEach { song ->
+                        ArtworkStatRow(song.albumArtUri, song.title, song.artist, "SONG")
                     }
+                    if (songsForDay.isEmpty() && albumsForDay.isEmpty()) {
+                        Text("No discoveries on this date.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Text("${summary.discoveries.size} song discoveries · ${summary.albumDiscoveries.size} album discoveries in this period.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            if (selectedRange == StatsTimeRange.YEAR) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("Year recap", style = MaterialTheme.typography.titleMedium, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                        Text("Open the animated recap story and share its recap image.", style = MaterialTheme.typography.bodySmall)
-                        androidx.compose.material3.Button(
-                            onClick = { navController.navigateSafely(Screen.Recap.createRoute(java.time.LocalDate.now().year)) }
-                        ) { Text("Open yearly recap") }
+            // Album journeys are distinct from the top-album ranking elsewhere.
+            InsightPanel(
+                title = "Album journeys",
+                subtitle = "How your relationship with an album grows over time."
+            ) {
+                summary.albumJourneys.take(8).forEach { album ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SmartImage(model = album.albumArtUri, contentDescription = album.album, modifier = Modifier.size(66.dp), shape = RoundedCornerShape(12.dp), targetSize = SmartImageCompactListTargetSize)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(album.album, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${album.uniqueSongs} tracks explored · ${album.activeDays} listening days", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${formatDate(album.firstListenTimestamp)} → ${formatDate(album.lastListenTimestamp)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(formatListeningDurationCompact(album.totalDurationMs), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
+                }
+                if (summary.albumJourneys.isEmpty()) {
+                    Text("Album journeys will appear as your listening history grows.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            // Shared-day co-listening gives grounded artist and genre connections.
+            InsightPanel(
+                title = "Music connections",
+                subtitle = "Artists and genres that repeatedly appeared in the same listening days."
+            ) {
+                summary.musicConnections.take(10).forEach { connection ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(connection.type, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text("${connection.left}  +  ${connection.right}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text("${connection.sharedDays} days", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (summary.musicConnections.isEmpty()) {
+                    Text("Connections appear when artists or genres share listening days.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -293,11 +331,139 @@ fun InsightsScreen(
 }
 
 @Composable
-private fun InsightNumber(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+private fun InsightPanel(
+    title: String,
+    subtitle: String,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            content()
         }
     }
+}
+
+@Composable
+private fun InsightMessage(message: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Text(message, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun InsightNumber(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ArtworkStatRow(
+    artwork: String?,
+    title: String,
+    subtitle: String,
+    stat: String,
+    circular: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SmartImage(
+            model = artwork,
+            contentDescription = title,
+            modifier = Modifier.size(48.dp),
+            shape = if (circular) RoundedCornerShape(50) else RoundedCornerShape(9.dp),
+            targetSize = SmartImageCompactListTargetSize
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Text(stat, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InsightsCalendar(
+    month: YearMonth,
+    activeDates: Set<LocalDate>,
+    artworkByDate: Map<LocalDate, String?>,
+    selectedDate: LocalDate?,
+    onDateSelected: (LocalDate) -> Unit,
+    onMonthChanged: (YearMonth) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { onMonthChanged(month.minusMonths(1)) }) { Text("‹") }
+            Text(
+                "${month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${month.year}",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            TextButton(onClick = { onMonthChanged(month.plusMonths(1)) }) { Text("›") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            listOf("M", "T", "W", "T", "F", "S", "S").forEach { day ->
+                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                    Text(day, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        FlowRow(
+            maxItemsInEachRow = 7,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            repeat(month.atDay(1).dayOfWeek.value - 1) { Spacer(Modifier.size(38.dp)) }
+            (1..month.lengthOfMonth()).forEach { day ->
+                val date = month.atDay(day)
+                val artwork = artworkByDate[date]
+                val active = date in activeDates
+                val selected = date == selectedDate
+                Box(
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp))
+                        .clickable { onDateSelected(date) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (artwork != null) {
+                        SmartImage(model = artwork, contentDescription = null, modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(10.dp), targetSize = SmartImageCompactListTargetSize)
+                    }
+                    if (active && artwork != null) {
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+                    }
+                    Text(
+                        day.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (artwork != null) Color.White else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+        Text("Artwork marks listening or discovery days. Tap a date to open its story.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun formatDate(timestamp: Long): String {
+    if (timestamp <= 0L) return "—"
+    return Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
 }
