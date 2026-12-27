@@ -1,0 +1,1186 @@
+diff --git a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/AddScreen.kt b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/AddScreen.kt
+index 40c2ee1..93a9e16 100644
+--- a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/AddScreen.kt
++++ b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/AddScreen.kt
+@@ -108,10 +108,26 @@ fun AddScreen(paddingValues: PaddingValues = PaddingValues(), reserveMiniPlayerS
+                                         color = MaterialTheme.colorScheme.error
+                                     )
+                                     if (request.type != SpotifyLinkType.UNSUPPORTED) {
+-                                        TextButton(onClick = { SpotifyDownloadCoordinator.retry(context, request.id) }) {
++                                        TextButton(onClick = {
++                                            if (SpotifyDownloadCoordinator.requestRetry(context, request.id) ==
++                                                SpotifyRetryResult.REJECTED
++                                            ) {
++                                                Toast.makeText(
++                                                    context,
++                                                    "Retry could not be accepted. Check the download status and try again.",
++                                                    Toast.LENGTH_LONG
++                                                ).show()
++                                            }
++                                        }) {
+                                             Text("Retry")
+                                         }
+                                     }
++                                } else if (request.error.isNotBlank()) {
++                                    Text(
++                                        request.error,
++                                        style = MaterialTheme.typography.bodySmall,
++                                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                                    )
+                                 }
+                                 if (request.status == SpotifyDownloadStatus.DOWNLOADING) {
+                                     val activeTrack = request.tracks.firstOrNull { !it.completed }
+diff --git a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/InsightsScreen.kt b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/InsightsScreen.kt
+index b39bfb6..eea6884 100644
+--- a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/InsightsScreen.kt
++++ b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/InsightsScreen.kt
+@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.RoundedCornerShape
+diff --git a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyDownloadCoordinator.kt b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyDownloadCoordinator.kt
+index d838b85..e27718e 100644
+--- a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyDownloadCoordinator.kt
++++ b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyDownloadCoordinator.kt
+@@ -9,6 +9,7 @@ import androidx.work.Constraints
+ import androidx.work.ExistingWorkPolicy
+ import androidx.work.NetworkType
+ import androidx.work.OneTimeWorkRequestBuilder
++import androidx.work.WorkInfo
+ import androidx.work.WorkManager
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+@@ -49,9 +50,235 @@ internal data class SpotifyDownloadRequest(
+     val botChatId: Long? = null,
+     val sentMessageId: Long? = null,
+     val botResponseComplete: Boolean = false,
+-    val createdAt: Long = System.currentTimeMillis()
++    val createdAt: Long = System.currentTimeMillis(),
++    val workId: String? = null
+ )
+ 
++internal data class SpotifyWorkSnapshot(
++    val requestId: String,
++    val workId: String,
++    val state: WorkInfo.State
++)
++
++internal data class SpotifyWorkReservation(
++    val requestId: String,
++    val workId: String,
++    val createdAt: Long
++)
++
++internal enum class SpotifyEnqueueDecision {
++    SCHEDULE,
++    DEFER,
++    ALREADY_SCHEDULED
++}
++
++internal enum class SpotifyRetryResult {
++    ACCEPTED_FOR_SCHEDULING,
++    REJECTED
++}
++
++internal class SpotifyWorkQueueState {
++    private val recoveryRetryDelaysMs = longArrayOf(500L, 1_500L, 4_000L)
++    private val lock = Any()
++    private val reservations = linkedSetOf<SpotifyWorkReservation>()
++    private val deferred = linkedMapOf<String, SpotifyWorkReservation>()
++    private var recoveryInProgress = false
++    private var recoveryRequestedAgain = false
++    private var recoveryRetryCount = 0
++    private var recoveryRetryExhausted = false
++
++    fun beginRecovery(): Boolean = synchronized(lock) {
++        if (recoveryInProgress) {
++            recoveryRequestedAgain = true
++            false
++        } else {
++            recoveryInProgress = true
++            true
++        }
++    }
++
++    fun requestEnqueue(reservation: SpotifyWorkReservation): SpotifyEnqueueDecision =
++        synchronized(lock) {
++            if (reservation in reservations) return@synchronized SpotifyEnqueueDecision.ALREADY_SCHEDULED
++            if (deferred[reservation.requestId] == reservation) return@synchronized SpotifyEnqueueDecision.DEFER
++            if (recoveryInProgress || reservations.isNotEmpty() || deferred.isNotEmpty()) {
++                deferred[reservation.requestId] = reservation
++                SpotifyEnqueueDecision.DEFER
++            } else {
++                reservations += reservation
++                SpotifyEnqueueDecision.SCHEDULE
++            }
++        }
++
++    fun reserveFromRecovery(work: List<SpotifyWorkReservation>) = synchronized(lock) {
++        work.forEach { reservation ->
++            reservations += reservation
++            if (deferred[reservation.requestId] == reservation) deferred.remove(reservation.requestId)
++        }
++    }
++
++    fun tryReserveRecoveryBatch(work: List<SpotifyWorkReservation>): Boolean = synchronized(lock) {
++        if (reservations.isNotEmpty()) return@synchronized false
++        val firstWorkTime = work.minOfOrNull(SpotifyWorkReservation::createdAt) ?: return@synchronized true
++        if (deferred.values.any { it.createdAt < firstWorkTime }) return@synchronized false
++        work.forEach { reservation ->
++            reservations += reservation
++            if (deferred[reservation.requestId] == reservation) deferred.remove(reservation.requestId)
++        }
++        true
++    }
++
++    fun claimSubmission(
++        reservation: SpotifyWorkReservation,
++        olderUnscheduledRequestIds: Set<String> = emptySet()
++    ): Boolean = synchronized(lock) {
++        if (reservations.none { it == reservation }) return@synchronized false
++        val hasOlderDeferred = deferred.values.any {
++            it.requestId != reservation.requestId && it.createdAt < reservation.createdAt
++        }
++        if (hasOlderDeferred || olderUnscheduledRequestIds.isNotEmpty()) {
++            reservations.remove(reservation)
++            deferred[reservation.requestId] = reservation
++            false
++        } else {
++            true
++        }
++    }
++
++    fun deferFromRecovery(work: List<SpotifyWorkReservation>) = synchronized(lock) {
++        work.forEach { deferred[it.requestId] = it }
++    }
++
++    fun observe(workInfos: List<SpotifyWorkSnapshot>) = synchronized(lock) {
++        val observed = workInfos.mapTo(mutableSetOf()) { it.requestId to it.workId }
++        reservations.removeAll { (it.requestId to it.workId) in observed }
++        deferred.entries.removeAll { (requestId, reservation) ->
++            (requestId to reservation.workId) in observed
++        }
++    }
++
++    fun completeEnqueue(reservation: SpotifyWorkReservation, succeeded: Boolean) = synchronized(lock) {
++        if (!succeeded) reservations -= reservation
++    }
++
++    fun discardDeferred(requestId: String) = synchronized(lock) {
++        deferred.remove(requestId)
++    }
++
++    fun reservationsSnapshot(): Set<SpotifyWorkReservation> =
++        synchronized(lock) { reservations.toSet() }
++
++    fun resetRecoveryBackoff() = synchronized(lock) {
++        recoveryRetryCount = 0
++        recoveryRetryExhausted = false
++    }
++
++    fun finishRecovery(succeeded: Boolean): Long? =
++        synchronized(lock) {
++            recoveryInProgress = false
++            if (succeeded) recoveryRequestedAgain = false
++            val stillNeedsRecovery = recoveryRequestedAgain || reservations.isNotEmpty() || deferred.isNotEmpty()
++            if (!stillNeedsRecovery) {
++                recoveryRequestedAgain = false
++                recoveryRetryCount = 0
++                recoveryRetryExhausted = false
++                return@synchronized null
++            }
++            if (recoveryRetryCount >= recoveryRetryDelaysMs.size) {
++                recoveryRequestedAgain = true
++                recoveryRetryExhausted = true
++                return@synchronized null
++            }
++            recoveryRetryDelaysMs[recoveryRetryCount++]
++        }
++
++    fun recoveryRetryExhausted(): Boolean = synchronized(lock) { recoveryRetryExhausted }
++
++    fun deferredSnapshot(): List<SpotifyWorkReservation> = synchronized(lock) { deferred.values.toList() }
++}
++
++internal data class SpotifyWorkRecoveryPlan(
++    val requestIdsToEnqueue: List<String>,
++    val requestIdsToMarkFailed: Map<String, String?>
++)
++
++internal fun prepareSpotifyRetry(request: SpotifyDownloadRequest, workId: String): SpotifyDownloadRequest =
++    request.copy(
++        status = SpotifyDownloadStatus.WAITING_FOR_BOT,
++        expectedTrackCount = null,
++        tracks = emptyList(),
++        error = "",
++        botResponseComplete = false,
++        workId = workId
++    )
++
++internal fun markSpotifyEnqueueFailure(
++    request: SpotifyDownloadRequest,
++    workId: String
++): SpotifyDownloadRequest =
++    if (
++        request.workId == workId &&
++        request.status != SpotifyDownloadStatus.COMPLETED &&
++        request.status != SpotifyDownloadStatus.FAILED
++    ) {
++        request.copy(status = SpotifyDownloadStatus.FAILED, error = "Could not queue the download.")
++    } else {
++        request
++    }
++
++internal fun spotifyRecoveryWorkId(
++    request: SpotifyDownloadRequest,
++    matchingWork: List<SpotifyWorkSnapshot>
++): String =
++    if (
++        request.workId == null ||
++        matchingWork.any {
++            it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.CANCELLED
++        }
++    ) {
++        UUID.randomUUID().toString()
++    } else {
++        request.workId
++    }
++
++internal fun planSpotifyWorkRecovery(
++    requests: List<SpotifyDownloadRequest>,
++    workInfos: List<SpotifyWorkSnapshot>,
++    reservations: Set<SpotifyWorkReservation>
++): SpotifyWorkRecoveryPlan {
++    val toEnqueue = mutableListOf<String>()
++    val toMarkFailed = linkedMapOf<String, String?>()
++
++    requests.forEach { request ->
++        val matchingWork = workInfos.filter {
++            it.requestId == request.id && (request.workId == null || it.workId == request.workId)
++        }
++        when {
++            matchingWork.any {
++                it.state == WorkInfo.State.ENQUEUED ||
++                    it.state == WorkInfo.State.RUNNING ||
++                    it.state == WorkInfo.State.BLOCKED
++            } -> Unit
++
++            matchingWork.isEmpty() && reservations.any {
++                it.requestId == request.id && (request.workId == null || it.workId == request.workId)
++            } -> Unit
++
++            matchingWork.any {
++                it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.CANCELLED
++            } -> toEnqueue += request.id
++
++            matchingWork.isNotEmpty() && matchingWork.all { it.state == WorkInfo.State.SUCCEEDED } -> {
++                toMarkFailed[request.id] = request.workId
++            }
++
++            else -> toEnqueue += request.id
++        }
++    }
++
++    return SpotifyWorkRecoveryPlan(toEnqueue, toMarkFailed)
++}
++
+ internal object SpotifyDownloadCoordinator {
+     private const val PREFERENCES = "spotify_telegram_downloads"
+     private const val KEY_ENABLED = "clipboard_detection_enabled"
+@@ -60,10 +287,11 @@ internal object SpotifyDownloadCoordinator {
+     private const val KEY_PENDING_MEDIA_URI_PREFIX = "pending_telegram_media_uri_"
+     private const val QUEUE_NAME = "spotify_telegram_download_queue"
+     private const val MAX_HISTORY = 100
++    private const val RECOVERY_DELAY_ERROR =
++        "Queue recovery is delayed. PixelPlayer will check again when it returns to the foreground."
+     private val lock = Any()
+     private val mutableRequests = MutableStateFlow<List<SpotifyDownloadRequest>>(emptyList())
+-    private val enqueuedThisProcess = mutableSetOf<String>()
+-    private var recoveryScheduled = false
++    private val workQueueState = SpotifyWorkQueueState()
+     val requests: StateFlow<List<SpotifyDownloadRequest>> = mutableRequests.asStateFlow()
+     private val mutableAutomaticEnabled = MutableStateFlow(false)
+     val automaticEnabled: StateFlow<Boolean> = mutableAutomaticEnabled.asStateFlow()
+@@ -166,21 +394,29 @@ internal object SpotifyDownloadCoordinator {
+         }
+     }
+ 
+-    fun retry(context: Context, requestId: String): Boolean {
++    fun requestRetry(context: Context, requestId: String): SpotifyRetryResult {
+         initialize(context)
++        val workId = UUID.randomUUID().toString()
+         val updated = synchronized(lock) {
+-            val request = mutableRequests.value.firstOrNull { it.id == requestId } ?: return false
+-            if (request.status != SpotifyDownloadStatus.FAILED || request.type == SpotifyLinkType.UNSUPPORTED) return false
+-            request.copy(
+-                status = SpotifyDownloadStatus.WAITING_FOR_BOT,
+-                expectedTrackCount = null,
+-                tracks = emptyList(),
+-                error = "",
+-                botResponseComplete = false
+-            ).also { replaceLocked(context.applicationContext, it) }
+-        }
+-        enqueueWork(context.applicationContext, updated.id)
+-        return true
++            val request = mutableRequests.value.firstOrNull { it.id == requestId }
++                ?: return SpotifyRetryResult.REJECTED
++            if (request.status != SpotifyDownloadStatus.FAILED || request.type == SpotifyLinkType.UNSUPPORTED) {
++                return SpotifyRetryResult.REJECTED
++            }
++            val retry = prepareSpotifyRetry(request, workId)
++            try {
++                replaceLocked(context.applicationContext, retry, commit = true)
++            } catch (error: Exception) {
++                mutableRequests.value = mutableRequests.value.map {
++                    if (it.id == requestId) request.copy(error = "Could not save retry. Try again.") else it
++                }
++                Timber.e(error, "Could not persist Spotify download retry")
++                return SpotifyRetryResult.REJECTED
++            }
++            retry
++        }
++        enqueueWork(context.applicationContext, updated.id, workId)
++        return SpotifyRetryResult.ACCEPTED_FOR_SCHEDULING
+     }
+ 
+     fun updateRequest(context: Context, requestId: String, transform: (SpotifyDownloadRequest) -> SpotifyDownloadRequest) {
+@@ -238,97 +474,318 @@ internal object SpotifyDownloadCoordinator {
+         request.copy(status = SpotifyDownloadStatus.DOWNLOADING, tracks = tracks)
+     }
+ 
+-    private fun enqueueWork(context: Context, requestId: String) {
+-        val work = OneTimeWorkRequestBuilder<SpotifyTelegramDownloadWorker>()
+-            .setInputData(androidx.work.workDataOf(SpotifyTelegramDownloadWorker.KEY_REQUEST_ID to requestId))
+-            .setConstraints(
+-                Constraints.Builder()
+-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+-                    .build()
+-            )
+-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+-            .build()
++    private fun enqueueWork(
++        context: Context,
++        requestId: String,
++        workId: String = UUID.randomUUID().toString()
++    ): Boolean {
++        val (reservation, decision) = synchronized(lock) {
++            val request = mutableRequests.value.firstOrNull { it.id == requestId } ?: return false
++            if (request.status == SpotifyDownloadStatus.COMPLETED ||
++                request.status == SpotifyDownloadStatus.FAILED
++            ) return false
++            if (request.workId != workId) {
++                try {
++                    replaceLocked(context, request.copy(workId = workId), commit = true)
++                } catch (error: Exception) {
++                    mutableRequests.value = mutableRequests.value.map {
++                        if (it.id == requestId) {
++                            it.copy(status = SpotifyDownloadStatus.FAILED, error = "Could not save the download queue state.")
++                        } else it
++                    }
++                    Timber.e(error, "Could not persist Spotify download queue state")
++                    return false
++                }
++            }
++            val reservation = SpotifyWorkReservation(requestId, workId, request.createdAt)
++            reservation to workQueueState.requestEnqueue(reservation)
++        }
++        return when (decision) {
++            SpotifyEnqueueDecision.SCHEDULE -> {
++                updateRequest(context, requestId) { it.copy(error = "") }
++                enqueueReservedWork(context, reservation)
++            }
++            SpotifyEnqueueDecision.DEFER -> {
++                updateRequest(context, requestId) {
++                    if (it.status == SpotifyDownloadStatus.COMPLETED ||
++                        it.status == SpotifyDownloadStatus.FAILED
++                    ) {
++                        it
++                    } else {
++                        it.copy(error = "Waiting for the earlier download queue state to recover.")
++                    }
++                }
++                recoverPendingWork(context, resetBackoff = false)
++                false
++            }
++            SpotifyEnqueueDecision.ALREADY_SCHEDULED -> true
++        }
++    }
++
++    private fun enqueueReservedWork(
++        context: Context,
++        reservation: SpotifyWorkReservation
++    ): Boolean {
+         try {
+-            synchronized(lock) { enqueuedThisProcess += requestId }
++            val work = OneTimeWorkRequestBuilder<SpotifyTelegramDownloadWorker>()
++                .setId(UUID.fromString(reservation.workId))
++                .setInputData(
++                    androidx.work.workDataOf(
++                        SpotifyTelegramDownloadWorker.KEY_REQUEST_ID to reservation.requestId
++                    )
++                )
++                .setConstraints(
++                    Constraints.Builder()
++                        .setRequiredNetworkType(NetworkType.CONNECTED)
++                        .build()
++                )
++                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
++                .build()
++            val stillPending = synchronized(lock) {
++                mutableRequests.value.any {
++                    it.id == reservation.requestId &&
++                        it.workId == reservation.workId &&
++                        it.status != SpotifyDownloadStatus.COMPLETED &&
++                        it.status != SpotifyDownloadStatus.FAILED
++                }
++            }
++            if (!stillPending) {
++                workQueueState.completeEnqueue(reservation, succeeded = false)
++                recoverPendingWork(context, resetBackoff = false)
++                return false
++            }
+             val operation = WorkManager.getInstance(context)
+                 .beginUniqueWork(QUEUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+                 .enqueue()
+             operation.result.addListener({
+-                runCatching { operation.result.get() }.exceptionOrNull()?.let { error ->
+-                    synchronized(lock) { enqueuedThisProcess -= requestId }
+-                    Timber.e(error, "Could not persist Spotify Telegram download work")
+-                    updateRequest(context, requestId) {
+-                        it.copy(status = SpotifyDownloadStatus.FAILED, error = "Could not queue the download.")
++                val error = runCatching { operation.result.get() }.exceptionOrNull()
++                workQueueState.completeEnqueue(reservation, succeeded = error == null)
++                error?.let {
++                    Timber.e(it, "Could not persist Spotify Telegram download work")
++                    updateRequest(context, reservation.requestId) {
++                        markSpotifyEnqueueFailure(it, reservation.workId)
+                     }
+                 }
++                recoverPendingWork(context, resetBackoff = false)
+             }, Executor { command -> command.run() })
++            return true
+         } catch (error: Exception) {
+-            synchronized(lock) { enqueuedThisProcess -= requestId }
++            workQueueState.completeEnqueue(reservation, succeeded = false)
+             Timber.e(error, "Could not queue Spotify Telegram download")
+-            updateRequest(context, requestId) {
+-                it.copy(status = SpotifyDownloadStatus.FAILED, error = "Could not queue the download.")
++            updateRequest(context, reservation.requestId) {
++                markSpotifyEnqueueFailure(it, reservation.workId)
+             }
++            recoverPendingWork(context, resetBackoff = false)
++            return false
+         }
+     }
+ 
+-    private fun recoverPendingWork(context: Context) {
+-        val candidates = synchronized(lock) {
+-            if (recoveryScheduled) return
+-            recoveryScheduled = true
+-            mutableRequests.value
+-                .filter {
+-                    it.status != SpotifyDownloadStatus.COMPLETED &&
+-                        it.status != SpotifyDownloadStatus.FAILED
+-                }
+-                .sortedBy(SpotifyDownloadRequest::createdAt)
++    private fun recoverPendingWork(context: Context, resetBackoff: Boolean = true) {
++        if (resetBackoff) workQueueState.resetRecoveryBackoff()
++        val hasPendingRequests = synchronized(lock) {
++            if (!workQueueState.beginRecovery()) return
++            mutableRequests.value.any {
++                it.status != SpotifyDownloadStatus.COMPLETED &&
++                    it.status != SpotifyDownloadStatus.FAILED
++            }
+         }
+-        if (candidates.isEmpty()) {
+-            synchronized(lock) { recoveryScheduled = false }
+-            return
++        if (!hasPendingRequests) {
++            synchronized(lock) {
++                mutableRequests.value
++                    .filter {
++                        it.status == SpotifyDownloadStatus.COMPLETED ||
++                            it.status == SpotifyDownloadStatus.FAILED
++                    }
++                    .forEach { workQueueState.discardDeferred(it.id) }
++            }
++            if (workQueueState.reservationsSnapshot().isEmpty()) {
++                handleRecoveryFollowUp(context, workQueueState.finishRecovery(succeeded = true))
++                return
++            }
+         }
+ 
+         val workManager = try {
+             WorkManager.getInstance(context)
+         } catch (error: Exception) {
+-            synchronized(lock) { recoveryScheduled = false }
++            handleRecoveryFollowUp(context, workQueueState.finishRecovery(succeeded = false))
+             Timber.e(error, "Could not inspect pending Spotify Telegram work")
+             return
+         }
+         val workInfos = try {
+             workManager.getWorkInfosForUniqueWork(QUEUE_NAME)
+         } catch (error: Exception) {
+-            synchronized(lock) { recoveryScheduled = false }
++            handleRecoveryFollowUp(context, workQueueState.finishRecovery(succeeded = false))
+             Timber.e(error, "Could not inspect pending Spotify Telegram work")
+             return
+         }
+-        workInfos.addListener({
+-            try {
+-                val scheduledIds = workInfos.get()
+-                    .filter {
+-                        it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+-                            it.state == androidx.work.WorkInfo.State.RUNNING ||
+-                            it.state == androidx.work.WorkInfo.State.BLOCKED
++        try {
++            workInfos.addListener({
++                var recoverySucceeded = false
++                try {
++                    val queuedWork: List<WorkInfo> = workInfos.get()
++                    val snapshots = queuedWork.mapNotNull { info ->
++                        info.getInputData().getString(SpotifyTelegramDownloadWorker.KEY_REQUEST_ID)?.let { requestId ->
++                            SpotifyWorkSnapshot(requestId, info.id.toString(), info.state)
++                        }
+                     }
+-                    .mapNotNull { it.inputData.getString(SpotifyTelegramDownloadWorker.KEY_REQUEST_ID) }
+-                    .toSet()
+-                val currentRequests = synchronized(lock) {
+-                    mutableRequests.value.associateBy(SpotifyDownloadRequest::id)
++                    val (plan, toSchedule) = synchronized(lock) {
++                        val currentRequests = mutableRequests.value
++                            .filter {
++                                it.status != SpotifyDownloadStatus.COMPLETED &&
++                                    it.status != SpotifyDownloadStatus.FAILED
++                            }
++                            .sortedBy(SpotifyDownloadRequest::createdAt)
++                        workQueueState.observe(snapshots)
++                        val plan = planSpotifyWorkRecovery(
++                            currentRequests,
++                            snapshots,
++                            workQueueState.reservationsSnapshot()
++                        )
++                        plan.requestIdsToMarkFailed.keys.forEach(workQueueState::discardDeferred)
++                        mutableRequests.value
++                            .filter {
++                                it.status == SpotifyDownloadStatus.COMPLETED ||
++                                    it.status == SpotifyDownloadStatus.FAILED
++                            }
++                            .forEach { workQueueState.discardDeferred(it.id) }
++
++                        val currentById = currentRequests.associateBy(SpotifyDownloadRequest::id)
++                        val reservations = plan.requestIdsToEnqueue.mapNotNull { requestId ->
++                            val request = currentById[requestId] ?: return@mapNotNull null
++                            val matchingWork = snapshots.filter {
++                                it.requestId == requestId &&
++                                    (request.workId == null || it.workId == request.workId)
++                            }
++                            val newWorkId = spotifyRecoveryWorkId(request, matchingWork)
++                            if (request.workId != newWorkId) {
++                                try {
++                                    replaceLocked(context, request.copy(workId = newWorkId), commit = true)
++                                } catch (error: Exception) {
++                                    mutableRequests.value = mutableRequests.value.map {
++                                        if (it.id == requestId) {
++                                            it.copy(
++                                                status = SpotifyDownloadStatus.FAILED,
++                                                error = "Could not save the recovery queue state."
++                                            )
++                                        } else it
++                                    }
++                                    workQueueState.discardDeferred(requestId)
++                                    Timber.e(error, "Could not persist Spotify download recovery state")
++                                    return@mapNotNull null
++                                }
++                            }
++                            SpotifyWorkReservation(requestId, newWorkId, request.createdAt)
++                        }
++                        if (workQueueState.tryReserveRecoveryBatch(reservations)) {
++                            plan.requestIdsToMarkFailed.forEach { (requestId, expectedWorkId) ->
++                                currentById[requestId]?.let { request ->
++                                    if (request.workId == expectedWorkId) workQueueState.discardDeferred(requestId)
++                                }
++                            }
++                            plan to reservations
++                        } else {
++                            workQueueState.deferFromRecovery(reservations)
++                            plan to emptyList()
++                        }
++                    }
++
++                    plan.requestIdsToMarkFailed.forEach { (requestId, expectedWorkId) ->
++                        updateRequest(context, requestId) {
++                            if (it.workId != expectedWorkId ||
++                                it.status == SpotifyDownloadStatus.COMPLETED ||
++                                it.status == SpotifyDownloadStatus.FAILED
++                            ) {
++                                it
++                            } else {
++                                it.copy(
++                                    status = SpotifyDownloadStatus.FAILED,
++                                    error = "Download work finished, but its request status was not saved. Retry to resume safely."
++                                )
++                            }
++                        }
++                    }
++                    val recoveredRequestIds = synchronized(lock) {
++                        mutableRequests.value.filter { request ->
++                            request.error == RECOVERY_DELAY_ERROR &&
++                                snapshots.any { snapshot ->
++                                    snapshot.requestId == request.id &&
++                                        (request.workId == null || snapshot.workId == request.workId) &&
++                                        snapshot.state in setOf(
++                                            WorkInfo.State.ENQUEUED,
++                                            WorkInfo.State.RUNNING,
++                                            WorkInfo.State.BLOCKED
++                                        )
++                                }
++                        }.map(SpotifyDownloadRequest::id)
++                    }
++                    recoveredRequestIds.forEach { requestId ->
++                        updateRequest(context, requestId) { it.copy(error = "") }
++                    }
++                    val submittedRequestIds = mutableSetOf<String>()
++                    toSchedule.forEach { reservation ->
++                        val submitted = synchronized(lock) {
++                            val olderUnscheduledRequestIds = mutableRequests.value.filter { request ->
++                                request.status != SpotifyDownloadStatus.COMPLETED &&
++                                    request.status != SpotifyDownloadStatus.FAILED &&
++                                    request.createdAt < reservation.createdAt &&
++                                    request.id !in submittedRequestIds &&
++                                    snapshots.none { snapshot ->
++                                        snapshot.requestId == request.id &&
++                                            (request.workId == null || snapshot.workId == request.workId) &&
++                                            snapshot.state in setOf(
++                                                WorkInfo.State.ENQUEUED,
++                                                WorkInfo.State.RUNNING,
++                                                WorkInfo.State.BLOCKED
++                                            )
++                                    }
++                            }.mapTo(mutableSetOf(), SpotifyDownloadRequest::id)
++                            if (workQueueState.claimSubmission(reservation, olderUnscheduledRequestIds)) {
++                                updateRequest(context, reservation.requestId) { it.copy(error = "") }
++                                enqueueReservedWork(context, reservation)
++                                true
++                            } else {
++                                false
++                            }
++                        }
++                        if (submitted) {
++                            submittedRequestIds += reservation.requestId
++                        }
++                    }
++                    recoverySucceeded = true
++                } catch (error: Exception) {
++                    Timber.e(error, "Could not restore pending Spotify Telegram work")
++                } finally {
++                    handleRecoveryFollowUp(context, workQueueState.finishRecovery(recoverySucceeded))
+                 }
+-                val missing = candidates.filter { request ->
+-                    val current = currentRequests[request.id]
+-                    current != null &&
+-                        current.status != SpotifyDownloadStatus.COMPLETED &&
+-                        current.status != SpotifyDownloadStatus.FAILED &&
+-                        request.id !in scheduledIds &&
+-                        synchronized(lock) { request.id !in enqueuedThisProcess }
++            }, Executor { command -> command.run() })
++        } catch (error: Exception) {
++            handleRecoveryFollowUp(context, workQueueState.finishRecovery(succeeded = false))
++            Timber.e(error, "Could not schedule Spotify Telegram work recovery")
++        }
++    }
++
++    private fun handleRecoveryFollowUp(context: Context, delayMs: Long?) {
++        if (delayMs != null) {
++            scheduleRecoveryFollowUp(context, delayMs)
++        } else if (workQueueState.recoveryRetryExhausted()) {
++            val pendingId = synchronized(lock) {
++                mutableRequests.value.firstOrNull {
++                    it.status != SpotifyDownloadStatus.COMPLETED &&
++                        it.status != SpotifyDownloadStatus.FAILED
++                }?.id
++            }
++            pendingId?.let { requestId ->
++                updateRequest(context, requestId) {
++                    it.copy(error = RECOVERY_DELAY_ERROR)
+                 }
+-                missing.forEach { enqueueWork(context, it.id) }
+-            } catch (error: Exception) {
+-                Timber.e(error, "Could not restore pending Spotify Telegram work")
+-            } finally {
+-                synchronized(lock) { recoveryScheduled = false }
+             }
+-        }, Executor { command -> command.run() })
++        }
++    }
++
++    private fun scheduleRecoveryFollowUp(context: Context, delayMs: Long) {
++        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
++            recoverPendingWork(context, resetBackoff = false)
++        }, delayMs)
+     }
+ 
+     private fun inspectClipboard() {
+@@ -363,12 +820,22 @@ internal object SpotifyDownloadCoordinator {
+         }
+     }
+ 
+-    private fun replaceLocked(context: Context, updated: SpotifyDownloadRequest) {
+-        mutableRequests.value = mutableRequests.value.map { if (it.id == updated.id) updated else it }
+-        persistLocked(context)
++    private fun replaceLocked(
++        context: Context,
++        updated: SpotifyDownloadRequest,
++        commit: Boolean = false
++    ) {
++        val previous = mutableRequests.value
++        mutableRequests.value = previous.map { if (it.id == updated.id) updated else it }
++        try {
++            persistLocked(context, commit)
++        } catch (error: Exception) {
++            mutableRequests.value = previous
++            throw error
++        }
+     }
+ 
+-    private fun persistLocked(context: Context) {
++    private fun persistLocked(context: Context, commit: Boolean = false) {
+         val array = JSONArray()
+         mutableRequests.value.forEach { request ->
+             array.put(
+@@ -383,6 +850,7 @@ internal object SpotifyDownloadCoordinator {
+                     .put("sentMessageId", request.sentMessageId ?: JSONObject.NULL)
+                     .put("botResponseComplete", request.botResponseComplete)
+                     .put("createdAt", request.createdAt)
++                    .put("workId", request.workId ?: JSONObject.NULL)
+                     .put("tracks", JSONArray().apply {
+                         request.tracks.forEach { track ->
+                             put(
+@@ -399,8 +867,13 @@ internal object SpotifyDownloadCoordinator {
+                     })
+             )
+         }
+-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+-            .edit().putString(KEY_REQUESTS, array.toString()).apply()
++        val editor = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
++            .edit().putString(KEY_REQUESTS, array.toString())
++        if (commit) {
++            if (!editor.commit()) throw IllegalStateException("Could not save Spotify download state.")
++        } else {
++            editor.apply()
++        }
+     }
+ 
+     private fun decodeRequests(encoded: String?): List<SpotifyDownloadRequest> {
+@@ -433,7 +906,11 @@ internal object SpotifyDownloadCoordinator {
+                     botChatId = json.optLong("botChatId").takeIf { it != 0L },
+                     sentMessageId = json.optLong("sentMessageId").takeIf { it != 0L },
+                     botResponseComplete = json.optBoolean("botResponseComplete"),
+-                    createdAt = json.optLong("createdAt")
++                    createdAt = json.optLong("createdAt"),
++                    workId = json.opt("workId")
++                        ?.takeIf { it != JSONObject.NULL }
++                        ?.toString()
++                        ?.takeIf(String::isNotBlank)
+                 )
+             }
+         }.onFailure { Timber.e(it, "Could not restore Spotify download history") }.getOrDefault(emptyList())
+diff --git a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramClientManager.kt b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramClientManager.kt
+index 2fa50fa..48cc466 100644
+--- a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramClientManager.kt
++++ b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramClientManager.kt
+@@ -497,7 +497,7 @@ object TelegramClientManager {
+             mimeType.equals("binary/octet-stream", ignoreCase = true)
+         val oggMime = mimeType.equals("application/ogg", ignoreCase = true) &&
+             extension in setOf("ogg", "opus")
+-        return (genericMime || oggMime) && extension in TELEGRAM_AUDIO_EXTENSIONS
++        return (genericMime || oggMime) && extension in TELEGRAM_AUDIO_DOCUMENT_EXTENSIONS
+     }
+ 
+     suspend fun resolveBot(username: String): TelegramBotIdentity = suspendCancellableCoroutine { continuation ->
+@@ -528,7 +528,7 @@ object TelegramClientManager {
+             }
+             activeClient.send(TdApi.GetUser(privateChat.userId)) userCallback@{ userResult ->
+                 val user = userResult as? TdApi.User
+-                if (userResult is TdApi.Error || user?.isBot != true) {
++                if (userResult is TdApi.Error || user?.type !is TdApi.UserTypeBot) {
+                     if (continuation.isActive) {
+                         continuation.resumeWithException(IllegalStateException("The configured Telegram account is not a bot."))
+                     }
+@@ -623,7 +623,7 @@ object TelegramClientManager {
+             }
+             if (latest != null && !latest.isSending) return@coroutineScope latest
+ 
+-            val confirmed = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
++            val confirmed = kotlinx.coroutines.withTimeoutOrNull<TelegramMessage>(60_000L) {
+                 while (true) {
+                     val update = updates.receive()
+                     if (update.oldMessageId == messageId) {
+diff --git a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramWebDownloadCoordinator.kt b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramWebDownloadCoordinator.kt
+index 51b6a57..10efff4 100644
+--- a/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramWebDownloadCoordinator.kt
++++ b/app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/TelegramWebDownloadCoordinator.kt
+@@ -15,6 +15,7 @@ import android.os.Looper
+ import android.os.Parcel
+ import android.provider.MediaStore
+ import android.util.Base64
++import android.webkit.CookieManager
+ import android.webkit.JavascriptInterface
+ import android.webkit.WebView
+ import androidx.core.content.ContextCompat
+diff --git a/app/src/test/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyTelegramDownloadWorkerTest.kt b/app/src/test/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyTelegramDownloadWorkerTest.kt
+index ff42881..9bf6792 100644
+--- a/app/src/test/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyTelegramDownloadWorkerTest.kt
++++ b/app/src/test/java/com/lostf1sh/pixelplayeross/presentation/screens/SpotifyTelegramDownloadWorkerTest.kt
+@@ -1,25 +1,19 @@
+ package com.lostf1sh.pixelplayeross.presentation.screens
+ 
++import androidx.work.WorkInfo
+ import com.google.common.truth.Truth.assertThat
+ import org.junit.jupiter.api.Test
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.atomic.AtomicInteger
+ 
+ class SpotifyTelegramDownloadWorkerTest {
+     @Test
+     fun `an unresolved bot response blocks other requests in that chat`() {
+-        val unresolved = SpotifyDownloadRequest(
+-            id = "unresolved",
+-            url = "https://open.spotify.com/track/0123456789012345678901",
+-            type = SpotifyLinkType.TRACK,
++        val unresolved = request("unresolved", createdAt = 300).copy(
+             botChatId = 10,
+-            sentMessageId = 20,
+-            createdAt = 300
+-        )
+-        val current = SpotifyDownloadRequest(
+-            id = "current",
+-            url = "https://open.spotify.com/track/1123456789012345678901",
+-            type = SpotifyLinkType.TRACK,
+-            createdAt = 200
++            sentMessageId = 20
+         )
++        val current = request("current", createdAt = 200)
+ 
+         assertThat(hasUnresolvedBotRequest(listOf(current, unresolved), current, 10)).isTrue()
+         assertThat(hasUnresolvedBotRequest(listOf(current, unresolved), current, 11)).isFalse()
+@@ -31,3 +25,315 @@ class SpotifyTelegramDownloadWorkerTest {
+             )
+         ).isFalse()
+     }
++
++    @Test
++    fun `active work states prevent duplicate recovery`() {
++        listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED).forEach { state ->
++            val request = request()
++            val plan = recoveryPlan(request, listOf(work(request, state)))
++
++            assertThat(plan.requestIdsToEnqueue).isEmpty()
++            assertThat(plan.requestIdsToMarkFailed).isEmpty()
++        }
++    }
++
++    @Test
++    fun `failed or cancelled work is queued again with a new work id`() {
++        listOf(WorkInfo.State.FAILED, WorkInfo.State.CANCELLED).forEach { state ->
++            val request = request()
++            val plan = recoveryPlan(request, listOf(work(request, state)))
++
++            assertThat(plan.requestIdsToEnqueue).containsExactly(request.id)
++            assertThat(plan.requestIdsToMarkFailed).isEmpty()
++            assertThat(spotifyRecoveryWorkId(request, listOf(work(request, state))))
++                .isNotEqualTo(request.workId)
++        }
++    }
++
++    @Test
++    fun `succeeded work with a persisted pending request is surfaced instead of rerun`() {
++        val request = request()
++        val plan = recoveryPlan(request, listOf(work(request, WorkInfo.State.SUCCEEDED)))
++
++        assertThat(plan.requestIdsToEnqueue).isEmpty()
++        assertThat(plan.requestIdsToMarkFailed).containsExactly(request.id, request.workId)
++    }
++
++    @Test
++    fun `stale empty snapshot does not clear a reservation and later exact observation does`() {
++        val request = request()
++        val reservation = reservation(request)
++        val state = SpotifyWorkQueueState()
++        assertThat(state.requestEnqueue(reservation)).isEqualTo(SpotifyEnqueueDecision.SCHEDULE)
++
++        state.observe(emptyList())
++        val stalePlan = recoveryPlan(request, emptyList(), state.reservationsSnapshot())
++        assertThat(stalePlan.requestIdsToEnqueue).isEmpty()
++        assertThat(state.reservationsSnapshot()).containsExactly(reservation)
++
++        state.observe(listOf(work(request, WorkInfo.State.ENQUEUED)))
++        assertThat(state.reservationsSnapshot()).isEmpty()
++        assertThat(recoveryPlan(request, listOf(work(request, WorkInfo.State.ENQUEUED))).requestIdsToEnqueue)
++            .isEmpty()
++    }
++
++    @Test
++    fun `concurrent recovery attempts request one follow up instead of overlapping`() {
++        val state = SpotifyWorkQueueState()
++        val ready = CountDownLatch(2)
++        val start = CountDownLatch(1)
++        val recoveryCount = AtomicInteger()
++        val workers = List(2) {
++            Thread {
++                ready.countDown()
++                start.await()
++                if (state.beginRecovery()) recoveryCount.incrementAndGet()
++            }
++        }
++
++        workers.forEach(Thread::start)
++        ready.await()
++        start.countDown()
++        workers.forEach(Thread::join)
++
++        assertThat(recoveryCount.get()).isEqualTo(1)
++        assertThat(state.finishRecovery(succeeded = true)).isNull()
++    }
++
++    @Test
++    fun `recovery requested during a failed query is retried and request is not discarded`() {
++        val state = SpotifyWorkQueueState()
++        assertThat(state.beginRecovery()).isTrue()
++        assertThat(state.beginRecovery()).isFalse()
++
++        assertThat(state.finishRecovery(succeeded = false)).isEqualTo(500L)
++        assertThat(state.beginRecovery()).isTrue()
++        assertThat(state.finishRecovery(succeeded = true)).isNull()
++    }
++
++    @Test
++    fun `stale empty snapshot keeps reservation until a later exact id query`() {
++        val state = SpotifyWorkQueueState()
++        val reservation = SpotifyWorkReservation("request", "work-uuid", 1)
++        assertThat(state.requestEnqueue(reservation)).isEqualTo(SpotifyEnqueueDecision.SCHEDULE)
++
++        assertThat(state.beginRecovery()).isTrue()
++        state.observe(emptyList())
++        assertThat(state.reservationsSnapshot()).containsExactly(reservation)
++        assertThat(state.finishRecovery(succeeded = true)).isEqualTo(500L)
++
++        assertThat(state.beginRecovery()).isTrue()
++        state.observe(listOf(SpotifyWorkSnapshot("request", "work-uuid", WorkInfo.State.ENQUEUED)))
++        assertThat(state.reservationsSnapshot()).isEmpty()
++        assertThat(state.finishRecovery(succeeded = true)).isNull()
++    }
++
++    @Test
++    fun `recovery retry backoff is bounded and foreground can restart it`() {
++        val state = SpotifyWorkQueueState()
++        val reservation = SpotifyWorkReservation("request", "work-uuid", 1)
++        state.requestEnqueue(reservation)
++
++        val delays = mutableListOf<Long?>()
++        repeat(4) {
++            assertThat(state.beginRecovery()).isTrue()
++            delays += state.finishRecovery(succeeded = false)
++        }
++        assertThat(delays).containsExactly(500L, 1_500L, 4_000L, null).inOrder()
++        assertThat(state.recoveryRetryExhausted()).isTrue()
++
++        state.resetRecoveryBackoff()
++        assertThat(state.recoveryRetryExhausted()).isFalse()
++        assertThat(state.beginRecovery()).isTrue()
++        assertThat(state.finishRecovery(succeeded = false)).isEqualTo(500L)
++    }
++
++    @Test
++    fun `retry during an existing reservation is deferred then recovered`() {
++        val original = request().copy(status = SpotifyDownloadStatus.FAILED)
++        val retry = prepareSpotifyRetry(original, "retry-work")
++        val oldReservation = reservation(original)
++        val retryReservation = reservation(retry)
++        val state = SpotifyWorkQueueState()
++
++        assertThat(state.requestEnqueue(oldReservation)).isEqualTo(SpotifyEnqueueDecision.SCHEDULE)
++        assertThat(state.requestEnqueue(retryReservation)).isEqualTo(SpotifyEnqueueDecision.DEFER)
++        assertThat(state.deferredSnapshot()).containsExactly(retryReservation)
++
++        val oldWork = work(original, WorkInfo.State.FAILED)
++        state.observe(listOf(oldWork))
++        val plan = recoveryPlan(retry, listOf(oldWork), state.reservationsSnapshot())
++        assertThat(plan.requestIdsToEnqueue).containsExactly(retry.id)
++        state.reserveFromRecovery(listOf(retryReservation))
++        assertThat(state.deferredSnapshot()).isEmpty()
++        assertThat(state.reservationsSnapshot()).containsExactly(retryReservation)
++    }
++
++    @Test
++    fun `older retry arriving during recovery submission keeps newer batch deferred`() {
++        val olderFailed = request("older", createdAt = 1).copy(status = SpotifyDownloadStatus.FAILED)
++        val newer = request("newer", createdAt = 2)
++        val state = SpotifyWorkQueueState()
++        assertThat(state.beginRecovery()).isTrue()
++
++        val olderRetry = prepareSpotifyRetry(olderFailed, "older-retry-work")
++        val newerReservation = reservation(newer)
++        assertThat(state.requestEnqueue(reservation(olderRetry))).isEqualTo(SpotifyEnqueueDecision.DEFER)
++        assertThat(state.tryReserveRecoveryBatch(listOf(newerReservation))).isFalse()
++        assertThat(state.reservationsSnapshot()).isEmpty()
++
++        state.finishRecovery(succeeded = true)
++        assertThat(state.beginRecovery()).isTrue()
++        assertThat(state.tryReserveRecoveryBatch(listOf(reservation(olderRetry), newerReservation))).isTrue()
++        assertThat(state.reservationsSnapshot().map(SpotifyWorkReservation::requestId))
++            .containsExactly("older", "newer").inOrder()
++    }
++
++    @Test
++    fun `older retry recorded after batch reservation prevents newer submission`() {
++        val olderFailed = request("older", createdAt = 1).copy(status = SpotifyDownloadStatus.FAILED)
++        val newer = request("newer", createdAt = 2)
++        val olderRetry = prepareSpotifyRetry(olderFailed, "older-retry-work")
++        val newerReservation = reservation(newer)
++        val state = SpotifyWorkQueueState()
++
++        assertThat(state.tryReserveRecoveryBatch(listOf(newerReservation))).isTrue()
++        assertThat(state.requestEnqueue(reservation(olderRetry))).isEqualTo(SpotifyEnqueueDecision.DEFER)
++        assertThat(state.claimSubmission(newerReservation)).isFalse()
++        assertThat(state.reservationsSnapshot()).isEmpty()
++        assertThat(state.deferredSnapshot().map(SpotifyWorkReservation::requestId))
++            .containsExactly("older", "newer").inOrder()
++    }
++
++    @Test
++    fun `persisted older retry is checked atomically before a newer reservation is submitted`() {
++        val newerReservation = reservation(request("newer", createdAt = 2))
++        val state = SpotifyWorkQueueState()
++        assertThat(state.tryReserveRecoveryBatch(listOf(newerReservation))).isTrue()
++
++        assertThat(state.claimSubmission(newerReservation, setOf("older-retry"))).isFalse()
++        assertThat(state.reservationsSnapshot()).isEmpty()
++        assertThat(state.deferredSnapshot()).containsExactly(newerReservation)
++    }
++
++    @Test
++    fun `asynchronous enqueue failure does not turn accepted retry into confirmed scheduling`() {
++        val failed = request().copy(status = SpotifyDownloadStatus.FAILED)
++        val retry = prepareSpotifyRetry(failed, "retry-work")
++        val reservation = reservation(retry)
++        val state = SpotifyWorkQueueState()
++        assertThat(state.requestEnqueue(reservation)).isEqualTo(SpotifyEnqueueDecision.SCHEDULE)
++
++        val returnedResult = SpotifyRetryResult.ACCEPTED_FOR_SCHEDULING
++        state.completeEnqueue(reservation, succeeded = false)
++        val afterFailure = markSpotifyEnqueueFailure(retry, reservation.workId)
++
++        assertThat(returnedResult).isEqualTo(SpotifyRetryResult.ACCEPTED_FOR_SCHEDULING)
++        assertThat(state.reservationsSnapshot()).isEmpty()
++        assertThat(afterFailure.status).isEqualTo(SpotifyDownloadStatus.FAILED)
++        assertThat(afterFailure.error).isNotBlank()
++    }
++
++    @Test
++    fun `retry intent without an in process reservation is recoverable without losing bot message reference`() {
++        val failed = request().copy(
++            status = SpotifyDownloadStatus.FAILED,
++            botChatId = 42,
++            sentMessageId = 73
++        )
++        val persistedRetry = prepareSpotifyRetry(failed, "new-retry-work")
++
++        assertThat(persistedRetry.botChatId).isEqualTo(42)
++        assertThat(persistedRetry.sentMessageId).isEqualTo(73)
++        assertThat(
++            recoveryPlan(persistedRetry, emptyList(), SpotifyWorkQueueState().reservationsSnapshot())
++                .requestIdsToEnqueue
++        ).containsExactly(persistedRetry.id)
++        assertThat(spotifyRecoveryWorkId(persistedRetry, emptyList())).isEqualTo(persistedRetry.workId)
++        assertThat(SpotifyWorkQueueState().requestEnqueue(reservation(persistedRetry)))
++            .isEqualTo(SpotifyEnqueueDecision.SCHEDULE)
++    }
++
++    @Test
++    fun `older missing work stays ahead of newly submitted work`() {
++        val older = request("older", createdAt = 1)
++        val newer = request("newer", createdAt = 2)
++        val oldReservation = reservation(older)
++        val newReservation = reservation(newer)
++        val state = SpotifyWorkQueueState()
++        assertThat(state.requestEnqueue(oldReservation)).isEqualTo(SpotifyEnqueueDecision.SCHEDULE)
++        assertThat(state.requestEnqueue(newReservation)).isEqualTo(SpotifyEnqueueDecision.DEFER)
++
++        val blockedPlan = recoveryPlan(listOf(older, newer), emptyList(), state.reservationsSnapshot())
++        assertThat(blockedPlan.requestIdsToEnqueue).containsExactly(newer.id)
++        assertThat(state.reservationsSnapshot()).containsExactly(oldReservation)
++        assertThat(state.deferredSnapshot()).containsExactly(newReservation)
++
++        val olderObserved = work(older, WorkInfo.State.ENQUEUED)
++        state.observe(listOf(olderObserved))
++        val nextPlan = recoveryPlan(listOf(older, newer), listOf(olderObserved), state.reservationsSnapshot())
++        assertThat(nextPlan.requestIdsToEnqueue).containsExactly(newer.id)
++    }
++
++    @Test
++    fun `legacy request without work id remains recoverable and recognizes active work`() {
++        val legacy = request().copy(workId = null)
++
++        assertThat(recoveryPlan(legacy, emptyList()).requestIdsToEnqueue).containsExactly(legacy.id)
++        assertThat(
++            recoveryPlan(legacy, listOf(work(legacy, WorkInfo.State.RUNNING, "legacy-work"))).requestIdsToEnqueue
++        ).isEmpty()
++    }
++
++    @Test
++    fun `retry preserves sent message id and creates a fresh work id`() {
++        val failed = request().copy(
++            status = SpotifyDownloadStatus.FAILED,
++            botChatId = 123,
++            sentMessageId = 456
++        )
++        val retry = prepareSpotifyRetry(failed, "fresh-work")
++
++        assertThat(retry.workId).isEqualTo("fresh-work")
++        assertThat(retry.workId).isNotEqualTo(failed.workId)
++        assertThat(retry.botChatId).isEqualTo(failed.botChatId)
++        assertThat(retry.sentMessageId).isEqualTo(failed.sentMessageId)
++        assertThat(retry.url).isEqualTo(failed.url)
++    }
++
++    private fun request(
++        id: String = "spotify-request",
++        createdAt: Long = 1,
++        workId: String? = "current-work"
++    ) = SpotifyDownloadRequest(
++        id = id,
++        url = "https://open.spotify.com/track/0123456789012345678901",
++        type = SpotifyLinkType.TRACK,
++        createdAt = createdAt,
++        workId = workId
++    )
++
++    private fun reservation(request: SpotifyDownloadRequest) = SpotifyWorkReservation(
++        requestId = request.id,
++        workId = request.workId ?: "legacy-work",
++        createdAt = request.createdAt
++    )
++
++    private fun work(
++        request: SpotifyDownloadRequest,
++        state: WorkInfo.State,
++        workId: String = request.workId ?: "legacy-work"
++    ) = SpotifyWorkSnapshot(request.id, workId, state)
++
++    private fun recoveryPlan(
++        request: SpotifyDownloadRequest,
++        workInfos: List<SpotifyWorkSnapshot>,
++        reservations: Set<SpotifyWorkReservation> = emptySet()
++    ) = recoveryPlan(listOf(request), workInfos, reservations)
++
++    private fun recoveryPlan(
++        requests: List<SpotifyDownloadRequest>,
++        workInfos: List<SpotifyWorkSnapshot>,
++        reservations: Set<SpotifyWorkReservation> = emptySet()
++    ) = planSpotifyWorkRecovery(requests, workInfos, reservations)
++}
