@@ -169,6 +169,21 @@ fun InsightsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text("${profile.uniqueSongs} tracks · ${profile.uniqueGenres} genres", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val maxMonthDuration = summary.monthlyProfiles.maxOfOrNull { it.totalDurationMs }?.coerceAtLeast(1L) ?: 1L
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 4.dp).height(7.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                ) {
+                                    Box(
+                                        Modifier.weight((profile.totalDurationMs.toFloat() / maxMonthDuration).coerceIn(0.04f, 1f))
+                                            .fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    if (profile.totalDurationMs < maxMonthDuration) {
+                                        Spacer(Modifier.weight((1f - profile.totalDurationMs.toFloat() / maxMonthDuration).coerceAtLeast(0.001f)))
+                                    }
+                                }
                             }
                             Text(formatListeningDurationCompact(profile.totalDurationMs), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
@@ -223,7 +238,8 @@ fun InsightsScreen(
             // Diary: album and artist based, not song based.
             InsightPanel(
                 title = "Music diary",
-                subtitle = "Your days in albums and artists. Artwork marks every day you listened."
+                subtitle = "Your days in albums and artists. Artwork marks every day you listened.",
+                contentPadding = 14.dp
             ) {
                 val diaryArt = remember(summary) {
                     summary.dailyAlbums.groupBy { it.date }.mapValues { (_, albums) ->
@@ -245,7 +261,31 @@ fun InsightsScreen(
                 if (albumsForDay.isEmpty() && artistsForDay.isEmpty()) {
                     Text("No listening recorded for this date.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    albumsForDay.forEach { album ->
+                    albumsForDay.firstOrNull()?.let { album ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .clickable { openLibraryAlbum(album.album, album.artists.firstOrNull()) }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            SmartImage(
+                                model = album.albumArtUri,
+                                contentDescription = album.album,
+                                modifier = Modifier.size(76.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                targetSize = SmartImageCompactListTargetSize
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("MOST LISTENED ALBUM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                                Text(album.album, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${album.artists.joinToString()} · ${album.uniqueSongs} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(formatListeningDurationCompact(album.totalDurationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    albumsForDay.drop(1).forEach { album ->
                         ArtworkStatRow(
                             artwork = album.albumArtUri,
                             title = album.album,
@@ -266,7 +306,8 @@ fun InsightsScreen(
             // Artwork wall: a visual catalogue of albums actually heard in this period.
             InsightPanel(
                 title = "Your album wall",
-                subtitle = "A mosaic of the albums that made it into your listening."
+                subtitle = null,
+                contentPadding = 8.dp
             ) {
                 val wallAlbums = summary.dailyAlbums.groupBy { it.albumKey }
                     .values.map { entries ->
@@ -406,7 +447,8 @@ fun InsightsScreen(
 @Composable
 private fun InsightPanel(
     title: String,
-    subtitle: String,
+    subtitle: String?,
+    contentPadding: androidx.compose.ui.unit.Dp = 16.dp,
     content: @Composable () -> Unit
 ) {
     Card(
@@ -414,10 +456,12 @@ private fun InsightPanel(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(contentPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, fontFamily = RoundedSans, fontWeight = FontWeight.Bold)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (subtitle != null) {
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             content()
         }
@@ -481,7 +525,7 @@ private fun InsightsCalendar(
     onDateSelected: (LocalDate) -> Unit,
     onMonthChanged: (YearMonth) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { onMonthChanged(month.minusMonths(1)) }) { Text("‹") }
             Text(
