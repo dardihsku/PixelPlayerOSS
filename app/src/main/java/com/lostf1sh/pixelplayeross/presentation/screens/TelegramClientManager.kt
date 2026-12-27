@@ -623,18 +623,15 @@ object TelegramClientManager {
             }
             if (latest != null && !latest.isSending) return@coroutineScope latest
 
-            val confirmed = kotlinx.coroutines.withTimeoutOrNull<TelegramMessage>(60_000L) {
-                while (true) {
-                    val update = updates.receive()
-                    if (update.oldMessageId == messageId) {
-                        if (update.error != null) throw IllegalStateException(update.error)
-                        return@withTimeoutOrNull update.message
-                            ?.let { toTelegramMessage(it) }
-                            ?: throw IllegalStateException("Telegram did not confirm the sent Spotify link.")
-                    }
+            val matchingUpdate = kotlinx.coroutines.withTimeoutOrNull<TelegramSendUpdate>(60_000L) {
+                kotlinx.coroutines.flow.first(kotlinx.coroutines.flow.receiveAsFlow(updates)) {
+                    it.oldMessageId == messageId
                 }
             } ?: throw IllegalStateException("Telegram did not confirm the sent Spotify link in time.")
-            confirmed
+            if (matchingUpdate.error != null) throw IllegalStateException(matchingUpdate.error)
+            matchingUpdate.message
+                ?.let { toTelegramMessage(it) }
+                ?: throw IllegalStateException("Telegram did not confirm the sent Spotify link.")
         } finally {
             collector.cancel()
             updates.close()
