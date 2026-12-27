@@ -62,7 +62,14 @@ class ListeningStatsTrackerTest {
             dailyMixManager.recordPlay(song.id, listenedMs, any())
         }
         coVerify(timeout = 2_000) {
-            playbackStatsRepository.recordPlayback(song.id, listenedMs, any())
+            playbackStatsRepository.recordPlayback(
+                song.id,
+                listenedMs,
+                any(),
+                positionRanges = match { ranges ->
+                    ranges.isNotEmpty() && ranges.sumOf { it.endMs - it.startMs } == listenedMs
+                }
+            )
         }
     }
 
@@ -94,7 +101,14 @@ class ListeningStatsTrackerTest {
         tracker.finalizeCurrentSession(forceSynchronousPersistence = true)
 
         coVerify(timeout = 2_000) {
-            playbackStatsRepository.recordPlayback(song.id, expectedDurationMs, any())
+            playbackStatsRepository.recordPlayback(
+                song.id,
+                expectedDurationMs,
+                any(),
+                positionRanges = match { ranges ->
+                    ranges.size == 2 && ranges.sumOf { it.endMs - it.startMs } == expectedDurationMs
+                }
+            )
         }
         assertThat(expectedDurationMs).isGreaterThan(TimeUnit.SECONDS.toMillis(5))
     }
