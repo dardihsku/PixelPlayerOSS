@@ -623,9 +623,18 @@ internal object SpotifyDownloadCoordinator {
                 var recoverySucceeded = false
                 try {
                     val queuedWork: List<WorkInfo> = workInfos.get()
+                    // WorkInfo does not expose input Data. The worker UUID is explicitly
+                    // set from the persisted request workId when the WorkRequest is built,
+                    // so use that stable ID to associate WorkInfo with its request.
+                    val requestIdByWorkId = synchronized(lock) {
+                        mutableRequests.value.mapNotNull { request ->
+                            request.workId?.let { workId -> workId to request.id }
+                        }.toMap()
+                    }
                     val snapshots = queuedWork.mapNotNull { info ->
-                        info.inputData.getString(SpotifyTelegramDownloadWorker.KEY_REQUEST_ID)?.let { requestId ->
-                            SpotifyWorkSnapshot(requestId, info.id.toString(), info.state)
+                        val workId = info.id.toString()
+                        requestIdByWorkId[workId]?.let { requestId ->
+                            SpotifyWorkSnapshot(requestId, workId, info.state)
                         }
                     }
                     val (plan, toSchedule) = synchronized(lock) {
