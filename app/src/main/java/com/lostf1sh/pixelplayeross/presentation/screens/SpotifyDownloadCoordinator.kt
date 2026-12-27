@@ -624,7 +624,7 @@ internal object SpotifyDownloadCoordinator {
                 try {
                     val queuedWork: List<WorkInfo> = workInfos.get()
                     val snapshots = queuedWork.mapNotNull { info ->
-                        info.getInputData().getString(SpotifyTelegramDownloadWorker.KEY_REQUEST_ID)?.let { requestId ->
+                        info.inputData.getString(SpotifyTelegramDownloadWorker.KEY_REQUEST_ID)?.let { requestId ->
                             SpotifyWorkSnapshot(requestId, info.id.toString(), info.state)
                         }
                     }
