@@ -8,9 +8,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.JavascriptInterface
@@ -38,6 +40,12 @@ internal data class TelegramWebDownloadProgress(
 
 internal object TelegramWebDownloadCoordinator {
     private const val PREFERENCES = "telegram_web_downloads"
+    private const val WEB_STATE_PREFERENCES = "telegram_web_state"
+    private const val WEB_STATE_KEY = "webview_state"
+    private const val WEB_URL_KEY = "last_url"
+    private const val WEB_SCROLL_X_KEY = "scroll_x"
+    private const val WEB_SCROLL_Y_KEY = "scroll_y"
+    private const val MAX_WEB_STATE_BYTES = 1024 * 1024
     private val MUSIC_PATH = "${Environment.DIRECTORY_MUSIC}/PixelPlayer/Telegram"
     private const val MAX_CHUNK_BASE64_LENGTH = 360_000
     private val lock = Any()
@@ -267,10 +275,7 @@ internal object TelegramWebDownloadCoordinator {
 
     fun retainReleasedWebView(webView: WebView) {
         synchronized(lock) {
-            if (!isBatchActive()) {
-                destroyWebView(webView)
-                return
-            }
+            persistWebViewState(webView.context.applicationContext, webView)
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             retainedWebView?.let(::destroyWebView)
             retainedWebView = webView
@@ -283,6 +288,73 @@ internal object TelegramWebDownloadCoordinator {
             retainedWebView = null
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             return webView
+        }
+    }
+
+    fun restoreWebViewState(context: Context, webView: WebView): Boolean {
+        val preferences = context.applicationContext
+            .getSharedPreferences(WEB_STATE_PREFERENCES, Context.MODE_PRIVATE)
+        val encoded = preferences.getString(WEB_STATE_KEY, null) ?: return false
+        val parcel = Parcel.obtain()
+        return try {
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            parcel.unmarshall(bytes, 0, bytes.size)
+            parcel.setDataPosition(0)
+            val bundle = parcel.readBundle(WebView::class.java.classLoader) ?: return false
+            webView.restoreState(bundle) != null
+        } catch (error: Exception) {
+            Timber.w(error, "Could not restore Telegram WebView history")
+            false
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    fun restoreScrollPosition(context: Context, webView: WebView) {
+        val preferences = context.applicationContext
+            .getSharedPreferences(WEB_STATE_PREFERENCES, Context.MODE_PRIVATE)
+        val x = preferences.getInt(WEB_SCROLL_X_KEY, 0)
+        val y = preferences.getInt(WEB_SCROLL_Y_KEY, 0)
+        webView.post { webView.scrollTo(x, y) }
+    }
+
+    fun lastWebUrl(context: Context): String? =
+        context.applicationContext.getSharedPreferences(WEB_STATE_PREFERENCES, Context.MODE_PRIVATE)
+            .getString(WEB_URL_KEY, null)
+
+    fun persistCurrentState(context: Context, webView: WebView) =
+        persistWebViewState(context.applicationContext, webView)
+
+    private fun persistWebViewState(context: Context, webView: WebView) {
+        CookieManager.getInstance().flush()
+        val preferences = context.applicationContext
+            .getSharedPreferences(WEB_STATE_PREFERENCES, Context.MODE_PRIVATE)
+        val bundle = Bundle()
+        val parcel = Parcel.obtain()
+        try {
+            webView.saveState(bundle)
+            parcel.writeBundle(bundle)
+            val bytes = parcel.marshall()
+            val editor = preferences.edit()
+                .putString(WEB_URL_KEY, webView.url.orEmpty())
+                .putInt(WEB_SCROLL_X_KEY, webView.scrollX)
+                .putInt(WEB_SCROLL_Y_KEY, webView.scrollY)
+            if (bytes.size <= MAX_WEB_STATE_BYTES) {
+                editor.putString(WEB_STATE_KEY, Base64.encodeToString(bytes, Base64.NO_WRAP))
+            } else {
+                editor.remove(WEB_STATE_KEY)
+            }
+            editor.apply()
+        } catch (error: Exception) {
+            Timber.w(error, "Could not persist Telegram WebView state")
+            preferences.edit()
+                .putString(WEB_URL_KEY, webView.url.orEmpty())
+                .putInt(WEB_SCROLL_X_KEY, webView.scrollX)
+                .putInt(WEB_SCROLL_Y_KEY, webView.scrollY)
+                .remove(WEB_STATE_KEY)
+                .apply()
+        } finally {
+            parcel.recycle()
         }
     }
 
@@ -311,13 +383,8 @@ internal object TelegramWebDownloadCoordinator {
     }
 
     private fun releaseRetainedWebViewIfIdle() {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            synchronized(lock) {
-                if (!isBatchActive()) {
-                    retainedWebView?.let(::destroyWebView)
-                    retainedWebView = null
-                }
-            }
+        Handler(Looper.getMainLooper()).post {
+            retainedWebView?.let { persistWebViewState(it.context.applicationContext, it) }
         }
     }
 

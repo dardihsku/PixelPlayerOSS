@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, telegram-integration, telegram-webview, artist-image-restore]
+    branches: [main, telegram-integration, telegram-webview]
     paths-ignore:
       - '**.md'
   workflow_dispatch:

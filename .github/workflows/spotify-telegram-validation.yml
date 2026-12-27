@@ -1,0 +1,57 @@
+name: Spotify Telegram Validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Compile and focused tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.2.0
+
+      - name: Resolve dependencies, compile, and run focused tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          daemon_criteria="gradle/gradle-daemon-jvm.properties"
+          criteria_backup="$RUNNER_TEMP/gradle-daemon-jvm.properties"
+
+          restore_daemon_criteria() {
+            if [[ -f "$criteria_backup" ]]; then
+              mv "$criteria_backup" "$daemon_criteria"
+            fi
+          }
+
+          mv "$daemon_criteria" "$criteria_backup"
+          trap restore_daemon_criteria EXIT
+
+          gradle_args=(
+            --no-daemon
+            '-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Dfile.encoding=UTF-8'
+          )
+
+          ./gradlew :app:dependencies "${gradle_args[@]}"
+          ./gradlew :app:compileDebugKotlin "${gradle_args[@]}"
+          ./gradlew :app:testDebugUnitTest \
+            --tests 'com.lostf1sh.pixelplayeross.presentation.screens.SpotifyLinkParserTest' \
+            --tests 'com.lostf1sh.pixelplayeross.presentation.screens.SpotifyTelegramDownloadWorkerTest' \
+            --tests 'com.lostf1sh.pixelplayeross.presentation.screens.TelegramBotResponseCollectorTest' \
+            "${gradle_args[@]}"

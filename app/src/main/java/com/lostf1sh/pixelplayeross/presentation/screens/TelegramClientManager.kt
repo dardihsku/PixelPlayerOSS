@@ -20,10 +20,20 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.util.Locale
+
+private val TELEGRAM_AUDIO_DOCUMENT_EXTENSIONS =
+    setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "ape", "wma")
 
 enum class TelegramLoginStep { INITIALIZING, PHONE, CODE, EMAIL, EMAIL_CODE, PASSWORD, CONNECTED, ERROR }
 
@@ -51,8 +61,17 @@ data class TelegramMessage(
     val audioTitle: String? = null,
     val audioPerformer: String? = null,
     val audioDuration: Int? = null,
-    val thumbnailFileId: Int? = null
+    val thumbnailFileId: Int? = null,
+    val senderUserId: Long? = null,
+    val isSending: Boolean = false,
+    val isSendFailed: Boolean = false,
+    val isAudioFile: Boolean = false,
+    val replyToMessageId: Long? = null,
+    val replyToChatId: Long? = null
 )
+
+data class TelegramBotIdentity(val chatId: Long, val userId: Long)
+private data class TelegramSendUpdate(val oldMessageId: Long, val message: TdApi.Message?, val error: String?)
 
 object TelegramClientManager {
     private val mutableState = MutableStateFlow(TelegramLoginState())
@@ -63,6 +82,9 @@ object TelegramClientManager {
     val selectedChatIds: StateFlow<Set<Long>> = mutableSelectedChatIds.asStateFlow()
     private val mutableMessages = MutableStateFlow<List<TelegramMessage>>(emptyList())
     val messages: StateFlow<List<TelegramMessage>> = mutableMessages.asStateFlow()
+    private val mutableMessageEvents = MutableSharedFlow<TelegramMessage>(extraBufferCapacity = 256)
+    val messageEvents: SharedFlow<TelegramMessage> = mutableMessageEvents
+    private val mutableSendUpdates = MutableSharedFlow<TelegramSendUpdate>(extraBufferCapacity = 64)
     private val mutableDownloads = MutableStateFlow<Map<Int, TelegramDownloadState>>(emptyMap())
     val downloads: StateFlow<Map<Int, TelegramDownloadState>> = mutableDownloads.asStateFlow()
     private val mutableMessagesLoading = MutableStateFlow(false)
@@ -113,6 +135,15 @@ object TelegramClientManager {
                 is TdApi.UpdateNewChat -> updateChat(update.chat)
                 is TdApi.UpdateChatTitle -> updateChatTitle(update.chatId, update.title)
                 is TdApi.UpdateNewMessage -> updateMessage(update.message)
+                is TdApi.UpdateMessageSendSucceeded -> {
+                    mutableSendUpdates.tryEmit(TelegramSendUpdate(update.oldMessageId, update.message, null))
+                    updateMessage(update.message)
+                }
+                is TdApi.UpdateMessageSendFailed -> {
+                    mutableSendUpdates.tryEmit(
+                        TelegramSendUpdate(update.oldMessageId, update.message, update.error.message)
+                    )
+                }
                 is TdApi.UpdateMessageContent -> refreshMessage(update.chatId, update.messageId)
                 is TdApi.UpdateMessageEdited -> refreshMessage(update.chatId, update.messageId)
                 is TdApi.UpdateFile -> updateFile(update.file)
@@ -325,7 +356,11 @@ object TelegramClientManager {
     }
 
     private fun updateMessage(message: TdApi.Message?) {
-        if (message == null || message.chatId != activeChatId) return
+        if (message == null) return
+        if (!message.isOutgoing) {
+            toTelegramMessage(message, preloadFiles = false)?.let(mutableMessageEvents::tryEmit)
+        }
+        if (message.chatId != activeChatId) return
         val item = toTelegramMessage(message) ?: return
         val current = mutableMessages.value.toMutableList()
         val index = current.indexOfFirst { it.id == item.id }
@@ -335,13 +370,12 @@ object TelegramClientManager {
 
     // Bots edit their message when a button is pressed, so reload it.
     private fun refreshMessage(chatId: Long, messageId: Long) {
-        if (chatId != activeChatId) return
         client?.send(TdApi.GetMessage(chatId, messageId)) { result ->
-            if (result is TdApi.Message && mutableMessages.value.any { it.id == messageId }) updateMessage(result)
+            if (result is TdApi.Message) updateMessage(result)
         }
     }
 
-    private fun toTelegramMessage(message: TdApi.Message): TelegramMessage? {
+    private fun toTelegramMessage(message: TdApi.Message, preloadFiles: Boolean = true): TelegramMessage? {
         var body = ""
         var fileId: Int? = null
         var fileName: String? = null
@@ -350,6 +384,7 @@ object TelegramClientManager {
         var audioPerformer: String? = null
         var audioDuration: Int? = null
         var thumbnailFileId: Int? = null
+        var isAudioFile = false
         when (val content = message.content) {
             is TdApi.MessageText -> body = content.text.text
             is TdApi.MessagePhoto -> {
@@ -363,6 +398,7 @@ object TelegramClientManager {
                 fileId = content.document.document.id
                 fileName = content.document.fileName
                 mimeType = content.document.mimeType
+                isAudioFile = isSupportedAudioDocument(mimeType, fileName)
             }
             is TdApi.MessageAudio -> {
                 body = content.caption?.text.orEmpty().ifBlank { content.audio.title.ifBlank { content.audio.fileName } }
@@ -372,6 +408,7 @@ object TelegramClientManager {
                 audioTitle = content.audio.title
                 audioPerformer = content.audio.performer
                 audioDuration = content.audio.duration
+                isAudioFile = true
                 thumbnailFileId = content.audio.albumCoverThumbnail?.file?.id
                     ?: content.audio.externalAlbumCovers?.firstOrNull()?.file?.id
             }
@@ -431,9 +468,380 @@ object TelegramClientManager {
             }
         }
         val links = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).findAll(body).map { it.value.trimEnd('.', ',', ')') }.toList()
-        fileId?.let { id -> client?.send(TdApi.GetFile(id)) { result -> if (result is TdApi.File) updateFile(result) } }
-        thumbnailFileId?.let { id -> client?.send(TdApi.DownloadFile(id, 1, 0, 0, false)) { result -> if (result is TdApi.File) updateFile(result) } }
-        return TelegramMessage(message.id, message.chatId, message.isOutgoing, message.date, body, fileId, fileName, links, mimeType, rows, audioTitle, audioPerformer, audioDuration, thumbnailFileId)
+        if (preloadFiles) {
+            fileId?.let { id -> client?.send(TdApi.GetFile(id)) { result -> if (result is TdApi.File) updateFile(result) } }
+            thumbnailFileId?.let { id ->
+                client?.send(TdApi.DownloadFile(id, 1, 0, 0, false)) { result ->
+                    if (result is TdApi.File) updateFile(result)
+                }
+            }
+        }
+        val senderUserId = (message.senderId as? TdApi.MessageSenderUser)?.userId
+        val replyTo = message.replyTo as? TdApi.MessageReplyToMessage
+        return TelegramMessage(
+            message.id, message.chatId, message.isOutgoing, message.date, body, fileId, fileName,
+            links, mimeType, rows, audioTitle, audioPerformer, audioDuration, thumbnailFileId, senderUserId,
+            message.sendingState is TdApi.MessageSendingStatePending,
+            message.sendingState is TdApi.MessageSendingStateFailed,
+            isAudioFile,
+            replyTo?.messageId?.takeIf { it > 0L },
+            replyTo?.chatId?.takeIf { it > 0L }
+        )
+    }
+
+    private fun isSupportedAudioDocument(mimeType: String?, fileName: String?): Boolean {
+        if (mimeType?.startsWith("audio/", ignoreCase = true) == true) return true
+        val extension = fileName?.substringAfterLast('.', "")?.lowercase() ?: return false
+        val genericMime = mimeType.isNullOrBlank() ||
+            mimeType.equals("application/octet-stream", ignoreCase = true) ||
+            mimeType.equals("binary/octet-stream", ignoreCase = true)
+        val oggMime = mimeType.equals("application/ogg", ignoreCase = true) &&
+            extension in setOf("ogg", "opus")
+        return (genericMime || oggMime) && extension in TELEGRAM_AUDIO_EXTENSIONS
+    }
+
+    suspend fun resolveBot(username: String): TelegramBotIdentity = suspendCancellableCoroutine { continuation ->
+        val activeClient = client
+        if (activeClient == null) {
+            continuation.resumeWithException(IllegalStateException("Telegram is not initialized."))
+            return@suspendCancellableCoroutine
+        }
+        val normalized = username.trim().removePrefix("@")
+        if (normalized.isBlank()) {
+            continuation.resumeWithException(IllegalArgumentException("The Telegram bot username is missing."))
+            return@suspendCancellableCoroutine
+        }
+        activeClient.send(TdApi.SearchPublicChat(normalized)) searchCallback@{ result ->
+            if (result is TdApi.Error) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(IllegalStateException(result.message ?: "Telegram could not find the bot."))
+                }
+                return@searchCallback
+            }
+            val chat = result as? TdApi.Chat
+            val privateChat = chat?.type as? TdApi.ChatTypePrivate
+            if (chat == null || privateChat == null) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(IllegalStateException("Telegram did not resolve this username to a private bot chat."))
+                }
+                return@searchCallback
+            }
+            activeClient.send(TdApi.GetUser(privateChat.userId)) userCallback@{ userResult ->
+                val user = userResult as? TdApi.User
+                if (userResult is TdApi.Error || user?.isBot != true) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(IllegalStateException("The configured Telegram account is not a bot."))
+                    }
+                    return@userCallback
+                }
+                if (continuation.isActive) {
+                    continuation.resume(TelegramBotIdentity(chat.id, user.id))
+                }
+            }
+        }
+    }
+
+    suspend fun sendTextAndWait(chatId: Long, text: String): TelegramMessage = coroutineScope {
+        val updates = Channel<TelegramSendUpdate>(Channel.UNLIMITED)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            mutableSendUpdates.collect { updates.send(it) }
+        }
+        try {
+            val activeClient = client
+            if (activeClient == null) {
+                throw IllegalStateException("Telegram is not initialized.")
+            }
+            val formatted = TdApi.FormattedText(text, emptyArray())
+            val function = TdApi.SendMessage(
+                chatId, null, null, null, null,
+                TdApi.InputMessageText(formatted, null, true)
+            )
+            val sent = suspendCancellableCoroutine<TdApi.Message> { continuation ->
+                activeClient.send(function) { result ->
+                    when (result) {
+                        is TdApi.Error -> if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                IllegalStateException(result.message ?: "Telegram could not send the Spotify link.")
+                            )
+                        }
+                        is TdApi.Message -> if (continuation.isActive) continuation.resume(result)
+                        else -> if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                IllegalStateException("Telegram returned an unexpected send result.")
+                            )
+                        }
+                    }
+                }
+            }
+            val confirmed = when (val sendingState = sent.sendingState) {
+                is TdApi.MessageSendingStatePending -> {
+                    var finalMessage: TdApi.Message? = null
+                    var sendError: String? = null
+                    val received = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                        while (finalMessage == null && sendError == null) {
+                            val update = updates.receive()
+                            if (update.oldMessageId == sent.id) {
+                                finalMessage = update.message
+                                sendError = update.error
+                            }
+                        }
+                    }
+                    if (received == null) {
+                        throw IllegalStateException("Telegram did not confirm the sent Spotify link in time.")
+                    }
+                    if (sendError != null) throw IllegalStateException(sendError)
+                    finalMessage ?: throw IllegalStateException(
+                        "Telegram did not confirm the sent Spotify link."
+                    )
+                }
+                is TdApi.MessageSendingStateFailed -> throw IllegalStateException(
+                    sendingState.error.message ?: "Telegram could not send the Spotify link."
+                )
+                else -> sent
+            }
+            if (confirmed.id <= 0L) {
+                throw IllegalStateException("Telegram did not return a stable message identifier.")
+            }
+            toTelegramMessage(confirmed)
+                ?: throw IllegalStateException("Telegram did not confirm the sent message.")
+        } finally {
+            collector.cancel()
+            updates.close()
+        }
+    }
+
+    suspend fun awaitExistingMessageSend(chatId: Long, messageId: Long): TelegramMessage = coroutineScope {
+        val updates = Channel<TelegramSendUpdate>(Channel.UNLIMITED)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            mutableSendUpdates.collect { updates.send(it) }
+        }
+        try {
+            val latest = loadRecentMessages(chatId, preloadFiles = false)
+                .firstOrNull { it.id == messageId }
+            if (latest?.isSendFailed == true) {
+                throw IllegalStateException("Telegram could not send the Spotify link.")
+            }
+            if (latest != null && !latest.isSending) return@coroutineScope latest
+
+            val confirmed = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                while (true) {
+                    val update = updates.receive()
+                    if (update.oldMessageId == messageId) {
+                        if (update.error != null) throw IllegalStateException(update.error)
+                        return@withTimeoutOrNull update.message
+                            ?.let { toTelegramMessage(it) }
+                            ?: throw IllegalStateException("Telegram did not confirm the sent Spotify link.")
+                    }
+                }
+            } ?: throw IllegalStateException("Telegram did not confirm the sent Spotify link in time.")
+            confirmed
+        } finally {
+            collector.cancel()
+            updates.close()
+        }
+    }
+
+    suspend fun loadRecentMessages(
+        chatId: Long,
+        limit: Int = 100,
+        preloadFiles: Boolean = true
+    ): List<TelegramMessage> =
+        loadHistoryPage(chatId, 0L, limit)
+            .mapNotNull { toTelegramMessage(it, preloadFiles) }
+            .sortedBy { it.id }
+
+    suspend fun loadMessagesAfter(
+        chatId: Long,
+        messageId: Long,
+        maxPages: Int = 20,
+        preloadFiles: Boolean = true
+    ): List<TelegramMessage> {
+        val matching = mutableListOf<TelegramMessage>()
+        var fromMessageId = 0L
+        for (pageIndex in 0 until maxPages.coerceIn(1, 100)) {
+            val page = loadHistoryPage(chatId, fromMessageId, 100)
+            if (page.isEmpty()) break
+            page.asSequence()
+                .filter { it.id > messageId }
+                .mapNotNull { toTelegramMessage(it, preloadFiles) }
+                .forEach { matching.add(it) }
+            val oldestId = page.minOf { it.id }
+            if (page.any { it.id <= messageId } || page.size < 100 || oldestId == fromMessageId) break
+            fromMessageId = oldestId
+        }
+        return matching.distinctBy { it.id }.sortedBy { it.id }
+    }
+
+    private suspend fun loadHistoryPage(
+        chatId: Long,
+        fromMessageId: Long,
+        limit: Int
+    ): List<TdApi.Message> =
+        suspendCancellableCoroutine { continuation ->
+            val activeClient = client
+            if (activeClient == null) {
+                continuation.resumeWithException(IllegalStateException("Telegram is not initialized."))
+                return@suspendCancellableCoroutine
+            }
+            activeClient.send(
+                TdApi.GetChatHistory(chatId, fromMessageId, 0, limit.coerceIn(1, 100), false)
+            ) { result ->
+                when (result) {
+                    is TdApi.Error -> if (continuation.isActive) {
+                        continuation.resumeWithException(IllegalStateException(result.message ?: "Telegram could not load bot messages."))
+                    }
+                    is TdApi.Messages -> if (continuation.isActive) {
+                        continuation.resume(result.messages.toList())
+                    }
+                    else -> if (continuation.isActive) {
+                        continuation.resumeWithException(IllegalStateException("Telegram returned an unexpected chat-history result."))
+                    }
+                }
+            }
+        }
+
+    suspend fun saveDownloadedAudioToMusic(
+        context: Context,
+        message: TelegramMessage
+    ): Uri = withContext(Dispatchers.IO) {
+        val fileId = message.fileId ?: throw IllegalStateException("The Telegram audio has no downloadable file.")
+        val local = filesById[fileId]?.local
+            ?: throw IllegalStateException("Telegram has not finished downloading this audio.")
+        val source = local.path.takeIf(String::isNotBlank)?.let(::File)
+            ?: throw IllegalStateException("Telegram has not finished downloading this audio.")
+        if (!local.isDownloadingCompleted || !source.isFile || source.length() <= 0L) {
+            throw IllegalStateException("Telegram returned an incomplete audio file.")
+        }
+        recoverPendingTelegramAudio(context, fileId, source)?.let { return@withContext it }
+        val mime = message.mimeType?.takeIf { it.startsWith("audio/") }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(source.extension.lowercase())
+                ?.takeIf { it.startsWith("audio/") }
+            ?: "audio/mpeg"
+        val displayName = sanitizeTelegramAudioName(
+            message.fileName?.takeIf(String::isNotBlank)
+                ?: message.audioTitle?.takeIf(String::isNotBlank)
+                ?: source.name,
+            mime
+        )
+        val resolver = context.applicationContext.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+            put(
+                MediaStore.Audio.Media.TITLE,
+                message.audioTitle?.takeIf(String::isNotBlank)
+                    ?: displayName.substringBeforeLast('.', displayName)
+            )
+            message.audioPerformer?.takeIf(String::isNotBlank)?.let {
+                put(MediaStore.Audio.Media.ARTIST, it)
+            }
+            put(MediaStore.Audio.Media.MIME_TYPE, mime)
+            message.audioDuration?.takeIf { it > 0 }?.let {
+                put(MediaStore.Audio.Media.DURATION, it * 1000L)
+            }
+            put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/PixelPlayer/Telegram")
+            put(MediaStore.Audio.Media.IS_PENDING, 1)
+        }
+        val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Android could not create the Music folder entry.")
+        try {
+            val copied = resolver.openOutputStream(destination, "w")?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Android could not write the downloaded audio.")
+            if (copied <= 0L || copied != source.length()) {
+                throw IllegalStateException("The saved audio file did not match the downloaded file.")
+            }
+
+            val verifiedBytes = resolver.openInputStream(destination)?.use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                }
+                total
+            } ?: throw IllegalStateException("Android could not verify the saved audio file.")
+            if (verifiedBytes != copied) {
+                throw IllegalStateException("The saved audio file failed verification.")
+            }
+            SpotifyDownloadCoordinator.recordPendingMediaStoreUri(context, fileId, destination.toString())
+            val published = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+            if (resolver.update(destination, published, null, null) != 1) {
+                throw IllegalStateException("Android could not publish the saved audio.")
+            }
+            destination
+        } catch (error: Exception) {
+            resolver.delete(destination, null, null)
+            throw error
+        }
+    }
+
+    private fun recoverPendingTelegramAudio(
+        context: Context,
+        fileId: Int,
+        source: File
+    ): Uri? {
+        val resolver = context.applicationContext.contentResolver
+        val savedUri = SpotifyDownloadCoordinator.pendingMediaStoreUri(context, fileId) ?: return null
+        val uri = Uri.parse(savedUri)
+        val audioCollection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        if (uri.scheme != audioCollection.scheme ||
+            uri.authority != audioCollection.authority ||
+            !uri.path.orEmpty().startsWith("${audioCollection.path}/")
+        ) {
+            throw IllegalStateException("PixelPlayer's saved Music checkpoint is invalid.")
+        }
+        val rows = resolver.query(
+            uri,
+            arrayOf(
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.Audio.Media.IS_PENDING,
+                MediaStore.Audio.Media.RELATIVE_PATH
+            ),
+            null,
+            null,
+            null
+        ) ?: throw IllegalStateException("Android couldn't verify the previous Music save.")
+        rows.use { cursor ->
+            if (!cursor.moveToFirst()) {
+                SpotifyDownloadCoordinator.clearPendingMediaStoreUri(context, fileId)
+                return null
+            }
+            val relativePath = cursor.getString(
+                cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+            )?.trimEnd('/')
+            if (relativePath != "Music/PixelPlayer/Telegram") {
+                throw IllegalStateException("The previous Music save was moved outside PixelPlayer's Telegram folder.")
+            }
+            if (cursor.getInt(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_PENDING)) != 0) {
+                if (resolver.delete(uri, null, null) != 1) {
+                    throw IllegalStateException("Android couldn't remove the incomplete Music save.")
+                }
+                SpotifyDownloadCoordinator.clearPendingMediaStoreUri(context, fileId)
+                return null
+            }
+            if (cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)) != source.length()) {
+                throw IllegalStateException("The previous Music save doesn't match the downloaded audio.")
+            }
+            val savedDigest = resolver.openInputStream(uri)?.use(::sha256)
+                ?: throw IllegalStateException("Android couldn't verify the previous Music save.")
+            val sourceDigest = source.inputStream().use(::sha256)
+            if (!java.security.MessageDigest.isEqual(sourceDigest, savedDigest)) {
+                throw IllegalStateException("The previous Music save doesn't match the downloaded audio.")
+            }
+            return uri
+        }
+    }
+
+    private fun sha256(input: java.io.InputStream): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+        return digest.digest()
     }
 
     private fun updateFile(file: TdApi.File?) {

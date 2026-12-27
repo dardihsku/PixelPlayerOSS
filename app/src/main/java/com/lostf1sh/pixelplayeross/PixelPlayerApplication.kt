@@ -20,6 +20,7 @@ import com.lostf1sh.pixelplayeross.data.playlist.M3uSyncCoordinator
 import com.lostf1sh.pixelplayeross.data.repository.ArtistImageRepository
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.LibraryStateHolder
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.ThemeStateHolder
+import com.lostf1sh.pixelplayeross.presentation.screens.SpotifyDownloadCoordinator
 import com.lostf1sh.pixelplayeross.utils.AlbumArtCacheManager
 import com.lostf1sh.pixelplayeross.utils.FolderArtworkSettingsCoordinator
 import com.lostf1sh.pixelplayeross.utils.AppLocaleManager
@@ -91,6 +92,7 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
 
     private val appLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
+            SpotifyDownloadCoordinator.onAppForeground(this@PixelPlayerApplication)
             libraryStateHolder.get().restoreAfterTrimIfNeeded()
             m3uSyncCoordinator.get().onAppForeground()
             advancedPerformanceDiagnosticsController.get().onAppForeground()
@@ -101,11 +103,13 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
         }
 
         override fun onResume(owner: LifecycleOwner) {
+            SpotifyDownloadCoordinator.onAppForeground(this@PixelPlayerApplication)
             // Image access can change while system settings is open, without restarting us.
             startupScope.launch { folderArtworkSettingsCoordinator.get().reconcile() }
         }
 
         override fun onStop(owner: LifecycleOwner) {
+            SpotifyDownloadCoordinator.onAppBackground()
             advancedPerformanceDiagnosticsController.get().onAppBackground()
         }
     }
@@ -138,6 +142,7 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
         }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
+        SpotifyDownloadCoordinator.initialize(this)
 
         registerActivityLifecycleCallbacks(PhoneOrientationPolicy)
 

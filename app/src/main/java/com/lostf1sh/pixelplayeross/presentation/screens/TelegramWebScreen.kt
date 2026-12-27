@@ -22,16 +22,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerBottomSpacer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 // Telegram's official web client handles sign-in and its own chat interface.
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -44,6 +48,24 @@ fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
     var canGoBack by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> browser?.let { webView ->
+                    TelegramWebDownloadCoordinator.persistCurrentState(context, webView)
+                    if (!TelegramWebDownloadCoordinator.isBatchActive()) webView.onPause()
+                }
+                Lifecycle.Event.ON_RESUME -> browser?.apply {
+                    onResume()
+                    resumeTimers()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Keep the web page clear of the mini player even while the keyboard is open.
     // The IME inset and player clearance are separate occupied areas.
@@ -71,6 +93,7 @@ fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
             factory = { ctx ->
                 val retainedWebView = TelegramWebDownloadCoordinator.acquireRetainedWebView()
                 val webView = retainedWebView ?: WebView(ctx.applicationContext)
+                var restoredFromDisk = false
                 val bridgeToken = TelegramWebDownloadCoordinator.bridgeToken(webView)
                 val pageDownloadScript = downloadScript.replace(
                     "__PIXELPLAYER_BRIDGE_TOKEN__",
@@ -140,6 +163,10 @@ fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
                             loading = false
                             canGoBack = view.canGoBack()
                             CookieManager.getInstance().flush()
+                            if (restoredFromDisk) {
+                                TelegramWebDownloadCoordinator.restoreScrollPosition(context, view)
+                                restoredFromDisk = false
+                            }
                             if (url?.let(android.net.Uri::parse)?.host == "web.telegram.org") {
                                 view.evaluateJavascript(pageDownloadScript, null)
                             }
@@ -152,8 +179,23 @@ fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
                         }
                     }
                     browser = this
+                    if (retainedWebView != null && getUrl().isNullOrBlank().not()) {
+                        loading = false
+                        failed = false
+                        canGoBack = canGoBack()
+                    }
                     if (retainedWebView == null || getUrl().isNullOrBlank()) {
-                        loadUrl("https://web.telegram.org/k/")
+                        if (retainedWebView == null) {
+                            restoredFromDisk = TelegramWebDownloadCoordinator.restoreWebViewState(
+                                ctx.applicationContext,
+                                this
+                            )
+                        }
+                        if (!restoredFromDisk) {
+                            val restoredUrl = TelegramWebDownloadCoordinator.lastWebUrl(ctx.applicationContext)
+                                ?.takeIf { it.let(android.net.Uri::parse).host == "web.telegram.org" }
+                            loadUrl(restoredUrl ?: "https://web.telegram.org/k/")
+                        }
                     } else {
                         onResume()
                         resumeTimers()
@@ -164,13 +206,13 @@ fun TelegramWebScreen(reserveMiniPlayerSpace: Boolean = false) {
                 }
             },
             onRelease = { view ->
-                CookieManager.getInstance().flush()
+                val batchActive = TelegramWebDownloadCoordinator.isBatchActive()
+                if (!batchActive) view.onPause()
                 browser = null
-                if (TelegramWebDownloadCoordinator.isBatchActive()) {
-                    view.webViewClient = WebViewClient()
-                    view.webChromeClient = WebChromeClient()
-                    view.setDownloadListener(null)
-                }
+                view.webViewClient = WebViewClient()
+                view.webChromeClient = WebChromeClient()
+                view.setDownloadListener(null)
+                if (!batchActive) view.removeJavascriptInterface("PixelPlayerTelegramDownloads")
                 TelegramWebDownloadCoordinator.retainReleasedWebView(view)
             }
         )
