@@ -1,0 +1,60 @@
+
+name: Build TDLib for Android
+
+on:
+  push:
+    branches: [telegram-integration]
+    paths:
+      - '.github/workflows/build-tdlib-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build TDLib Android libraries
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout TDLib source
+        uses: actions/checkout@v4
+        with:
+          repository: tdlib/td
+          path: tdlib-source
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gperf \
+            php-cli \
+            perl \
+            make \
+            unzip \
+            zip \
+            ninja-build
+
+      - name: Build TDLib for Android
+        working-directory: tdlib-source/example/android
+        run: |
+          chmod +x ./*.sh
+          ./check-environment.sh
+          ./fetch-sdk.sh SDK 23.2.8568313
+          ./build-openssl.sh SDK 23.2.8568313 third-party/openssl
+          ./build-tdlib.sh SDK 23.2.8568313 third-party/openssl c++_static Java 30 "arm64-v8a armeabi-v7a"
+
+      - name: Upload TDLib artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TDLib-Android
+          path: |
+            tdlib-source/example/android/tdlib/tdlib.zip
+            tdlib-source/example/android/tdlib/tdlib-debug.zip
+          if-no-files-found: error

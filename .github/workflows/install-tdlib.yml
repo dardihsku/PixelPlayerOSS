@@ -1,0 +1,44 @@
+name: Install TDLib files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: telegram-integration
+
+      - name: Extract TDLib files
+        run: |
+          mkdir -p tdlib-upload
+          unzip -o tdlib-required-files.zip -d tdlib-upload
+
+          mkdir -p app/src/main/java/org/drinkless/tdlib
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/jniLibs/armeabi-v7a
+
+          find tdlib-upload -name Client.java -exec cp {} app/src/main/java/org/drinkless/tdlib/ \;
+          find tdlib-upload -name TdApi.java -exec cp {} app/src/main/java/org/drinkless/tdlib/ \;
+          find tdlib-upload -name libtdjni.so -path '*arm64-v8a*' -exec cp {} app/src/main/jniLibs/arm64-v8a/ \;
+          find tdlib-upload -name libtdjni.so -path '*armeabi-v7a*' -exec cp {} app/src/main/jniLibs/armeabi-v7a/ \;
+
+          test -f app/src/main/java/org/drinkless/tdlib/Client.java
+          test -f app/src/main/java/org/drinkless/tdlib/TdApi.java
+          test -f app/src/main/jniLibs/arm64-v8a/libtdjni.so
+          test -f app/src/main/jniLibs/armeabi-v7a/libtdjni.so
+
+      - name: Commit TDLib files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/java/org/drinkless/tdlib app/src/main/jniLibs
+          git commit -m "Add TDLib Android files" || echo "No changes to commit"
+          git push
